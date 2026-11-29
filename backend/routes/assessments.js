@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import multer from 'multer';
 import db from '../database.js';
 import { analyzeDisasterDamage } from '../services/aiService.js';
+import { buildManualAssessment, MANUAL_CHECK_DEFINITIONS, MANUAL_COST_TIERS } from '../services/manualAssessment.js';
 import { optionalAuthenticatedUser, requireAuthenticatedUser } from './auth.js';
 
 const router = express.Router();
@@ -73,7 +74,19 @@ function formatRecoveryCase(row) {
   };
 }
 
-// Run damage assessment through Gemini and save the verified result to SQLite
+function parseManualChecks(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// Run damage assessment and save the result to SQLite. Manual checklist submissions are scored
+// by deterministic rules; only the AI Smart Assistant path calls Gemini.
 router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async (req, res) => {
   try {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
@@ -99,6 +112,8 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
       'cityMunicipality',
       'barangay',
       'incidentDate',
+      'assessmentMode',
+      'costTier',
     ];
     for (const field of textFields) {
       if (body[field] != null && typeof body[field] !== 'string') {
@@ -123,9 +138,17 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
       }
     }
 
+    const isManual = body.assessmentMode === 'manual';
+    if (body.assessmentMode != null && body.assessmentMode !== 'manual' && body.assessmentMode !== 'ai') {
+      return res.status(400).json({
+        success: false,
+        error: 'assessmentMode must be "manual" or "ai".'
+      });
+    }
+
     const {
       disasterType = 'Typhoon',
-      damageDescription,
+      damageDescription: submittedDescription,
       applicantName = 'Resident Applicant',
       contactNumber = '',
       province = '',
@@ -135,8 +158,37 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
       incidentDate = new Date().toISOString().split('T')[0],
     } = req.body;
 
+    let manualChecks = null;
+    if (isManual) {
+      manualChecks = parseManualChecks(body.manualChecks);
+      const validChecks = manualChecks
+        && manualChecks.length > 0
+        && manualChecks.every((id) => typeof id === 'string' && Object.hasOwn(MANUAL_CHECK_DEFINITIONS, id));
+      if (!validChecks) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_MANUAL_ASSESSMENT',
+          error: 'Select at least one valid damage item.'
+        });
+      }
+      if (typeof body.costTier !== 'string' || !Object.hasOwn(MANUAL_COST_TIERS, body.costTier)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_MANUAL_ASSESSMENT',
+          error: 'Select a valid estimated damage range.'
+        });
+      }
+    }
+
+    // The manual description is built here from the validated checklist, never from client text.
+    const damageDescription = isManual
+      ? `${[...new Set(manualChecks)].map((id) => MANUAL_CHECK_DEFINITIONS[id].label).join('. ')}. `
+        + `Estimated damage range selected by resident: ${MANUAL_COST_TIERS[body.costTier].label}.`
+      : submittedDescription;
+
     if (
-      (typeof damageDescription !== 'string' || damageDescription.trim().length === 0)
+      !isManual
+      && (typeof damageDescription !== 'string' || damageDescription.trim().length === 0)
       && !req.file
     ) {
       return res.status(400).json({
@@ -153,14 +205,15 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
 
     const location = [barangay, cityMunicipality, province].filter(Boolean).join(', ') || 'Philippines';
 
-    // Call AI service
-    const assessmentResult = await analyzeDisasterDamage({
-      disasterType,
-      damageDescription,
-      location,
-      householdSize: Number(householdSize) || 1,
-      image: req.file
-    });
+    const assessmentResult = isManual
+      ? buildManualAssessment({ disasterType, checks: manualChecks, costTier: body.costTier })
+      : await analyzeDisasterDamage({
+        disasterType,
+        damageDescription,
+        location,
+        householdSize: Number(householdSize) || 1,
+        image: req.file
+      });
     // console.log('AI response JSON:', JSON.stringify(assessmentResult, null, 2));
 
     // Generate unique ID
@@ -287,6 +340,9 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
         reason: error.reason,
         error: error.message
       });
+    }
+    if (error.code === 'INVALID_MANUAL_ASSESSMENT') {
+      return res.status(400).json({ success: false, code: error.code, error: error.message });
     }
     console.error('Error conducting assessment:', error);
     res.status(500).json({ success: false, code: 'SERVER_ERROR', error: 'An unexpected error occurred while processing your damage assessment. Please try again.' });

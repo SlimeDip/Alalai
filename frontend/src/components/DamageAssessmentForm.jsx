@@ -247,27 +247,27 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
     setLoading(true);
     setErrorMsg('');
     try {
-      const manualDescription = MANUAL_CHECK_KEYS
-        .filter((key) => manualChecks[key.id])
-        .map((key) => key.label)
-        .join('. ');
-      const selectedCostTier = COST_TIERS.find((tier) => tier.value === costTier);
-      const assessmentPayload = {
-        disasterType: formData.disasterType,
-        damageDescription: inputMethod === 'manual'
-          ? `${manualDescription}. Estimated damage range selected by resident: ${selectedCostTier ? selectedCostTier.label : costTier}.`
-          : formData.damageDescription,
-        householdSize: formData.householdSize,
-        manualChecks: Object.fromEntries(
-          MANUAL_CHECK_KEYS.filter((k) => manualChecks[k.id]).map((k) => [k.label, true])
-        ),
-        costTier: inputMethod === 'manual' ? costTier : ''
-      };
+      const isManual = inputMethod === 'manual';
+      const assessmentPayload = isManual
+        ? {
+          assessmentMode: 'manual',
+          disasterType: formData.disasterType,
+          householdSize: formData.householdSize,
+          manualChecks: MANUAL_CHECK_KEYS.filter((k) => manualChecks[k.id]).map((k) => k.id),
+          costTier
+        }
+        : {
+          assessmentMode: 'ai',
+          disasterType: formData.disasterType,
+          damageDescription: formData.damageDescription,
+          householdSize: formData.householdSize
+        };
+      const { damageDescription: _omit, ...applicantFields } = formData;
       const assessment = await runDamageAssessment({
-        ...formData,
+        ...applicantFields,
         ...assessmentPayload,
         incidentDate: formData.incidentDate,
-        damageImage
+        damageImage: isManual ? null : damageImage
       }, csrfToken);
       setResult(assessment);
       goStep(3);
