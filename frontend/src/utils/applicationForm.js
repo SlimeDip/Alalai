@@ -205,3 +205,73 @@ export function getApplicationDocuments(documents, applicationId) {
     !document.application_id || document.application_id === applicationId
   ));
 }
+
+// Fields that can be filled from a linked recovery case, with the label shown to the user.
+export const CASE_AUTOFILL_FIELDS = [
+  { field: 'applicant_name', label: 'Applicant name' },
+  { field: 'contact_number', label: 'Contact number' },
+  { field: 'province', label: 'Province' },
+  { field: 'city_municipality', label: 'City / municipality' },
+  { field: 'barangay', label: 'Barangay' },
+  { field: 'disaster_type', label: 'Calamity' },
+  { field: 'incident_date', label: 'Date of incident' },
+  { field: 'damage_level', label: 'Damage level' },
+  { field: 'damage_summary', label: 'Damage summary' },
+  { field: 'estimated_damage_php', label: 'Estimated damage' },
+  { field: 'declared_needs', label: 'Declared needs' }
+];
+
+const PLACEHOLDER_VALUES = new Set(['', 'unspecified', 'resident applicant', 'guest']);
+
+function usable(value) {
+  if (value === undefined || value === null) return false;
+  if (typeof value === 'string') return !PLACEHOLDER_VALUES.has(value.trim().toLowerCase());
+  return true;
+}
+
+function humanizeCategory(category) {
+  const text = String(category).replace(/[_/]+/g, ' ').trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+}
+
+// Values a saved recovery case can supply to the application form. Placeholders are left out.
+export function getCaseAutofillValues(recoveryCase) {
+  if (!recoveryCase || typeof recoveryCase !== 'object') return {};
+  const categories = Array.isArray(recoveryCase.damage_categories)
+    ? recoveryCase.damage_categories.map(humanizeCategory).filter(Boolean)
+    : [];
+  const estimate = Number(recoveryCase.estimated_cost_max);
+  const candidates = {
+    applicant_name: recoveryCase.applicant_name,
+    contact_number: recoveryCase.contact_number,
+    province: recoveryCase.province,
+    city_municipality: recoveryCase.city_municipality,
+    barangay: recoveryCase.barangay,
+    disaster_type: recoveryCase.disaster_type,
+    incident_date: recoveryCase.incident_date,
+    damage_level: recoveryCase.severity_level,
+    damage_summary: recoveryCase.damage_summary,
+    estimated_damage_php: Number.isFinite(estimate) && estimate > 0 ? estimate : undefined,
+    declared_needs: categories.join(', ')
+  };
+  return Object.fromEntries(Object.entries(candidates).filter(([, value]) => usable(value)));
+}
+
+/**
+ * Applies case values to the form without overwriting anything the user typed themselves.
+ * Returns the new form data, the fields that changed (for the notice) and their previous values
+ * (so the fill can be undone).
+ */
+export function applyCaseAutofill(formData, caseValues, editedFields = new Set()) {
+  const next = { ...formData };
+  const changed = [];
+  const previous = {};
+  for (const { field, label } of CASE_AUTOFILL_FIELDS) {
+    if (!Object.hasOwn(caseValues, field) || editedFields.has(field)) continue;
+    if (String(formData[field] ?? '') === String(caseValues[field])) continue;
+    previous[field] = formData[field];
+    next[field] = caseValues[field];
+    changed.push({ field, label });
+  }
+  return { next, changed, previous };
+}

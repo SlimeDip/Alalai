@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildManualAssessment } from '../services/manualAssessment.js';
+import {
+  buildManualAssessment,
+  describeManualInput,
+  normalizeManualInput
+} from '../services/manualAssessment.js';
+
+const roofAndWalls = [{ id: 'roof', level: 'major' }, { id: 'walls', level: 'minor' }];
 
 test('manual assessment is deterministic and never needs an AI key', () => {
   delete process.env.GEMINI_API_KEY;
-  const input = { disasterType: 'Typhoon', checks: ['roof', 'walls'], costTier: '15to40' };
+  const input = { disasterType: 'Typhoon', items: roofAndWalls, costTier: '15to40' };
   const first = buildManualAssessment(input);
   const second = buildManualAssessment(input);
 
@@ -18,21 +24,66 @@ test('manual assessment is deterministic and never needs an AI key', () => {
   assert.ok(Array.isArray(first.eligibility_results));
 });
 
-test('manual severity rises with more items and a higher cost tier', () => {
-  const low = buildManualAssessment({ disasterType: 'Flash Flood', checks: ['flood'], costTier: 'under15' });
+test('damage level and household impact change the severity', () => {
+  const base = { disasterType: 'Typhoon', costTier: '15to40' };
+  const minor = buildManualAssessment({ ...base, items: [{ id: 'roof', level: 'minor' }] });
+  const destroyed = buildManualAssessment({ ...base, items: [{ id: 'roof', level: 'destroyed' }] });
+  const displaced = buildManualAssessment({
+    ...base,
+    items: [{ id: 'roof', level: 'destroyed' }],
+    flags: ['uninhabitable', 'evacuated', 'injury']
+  });
+  assert.ok(minor.severity_score < destroyed.severity_score);
+  assert.ok(destroyed.severity_score < displaced.severity_score);
+  assert.equal(displaced.urgency, 'Immediate Evacuation / Lifeline Need');
+  assert.match(displaced.damage_summary, /cannot be lived in/);
+});
+
+test('an exact amount sets a range around it and still scores severity', () => {
+  const result = buildManualAssessment({
+    disasterType: 'Fire',
+    items: [{ id: 'store', level: 'destroyed' }],
+    customAmount: '50000'
+  });
+  assert.equal(result.cost_basis, 'custom_amount');
+  assert.equal(result.estimated_cost_min, 40000);
+  assert.equal(result.estimated_cost_max, 60000);
+  assert.equal(result.cost_tier, null);
+});
+
+test('severity rises with more items and a higher cost tier', () => {
+  const low = buildManualAssessment({ disasterType: 'Flash Flood', items: [{ id: 'flood', level: 'minor' }], costTier: 'under15' });
   const high = buildManualAssessment({
     disasterType: 'Flash Flood',
-    checks: ['roof', 'walls', 'flood', 'agri', 'store', 'medical'],
+    items: ['roof', 'walls', 'flood', 'agri', 'store', 'medical'].map((id) => ({ id, level: 'destroyed' })),
     costTier: 'over100'
   });
   assert.equal(low.severity_level, 'Low');
   assert.equal(high.severity_level, 'Catastrophic');
-  assert.equal(high.urgency, 'Immediate Evacuation / Lifeline Need');
   assert.ok(high.severity_score <= 100 && high.severity_score > low.severity_score);
 });
 
-test('manual assessment rejects unknown items, empty selections and bad tiers', () => {
-  assert.throws(() => buildManualAssessment({ disasterType: 'Typhoon', checks: [], costTier: 'under15' }), /at least one/);
-  assert.throws(() => buildManualAssessment({ disasterType: 'Typhoon', checks: ['bogus'], costTier: 'under15' }), /Unrecognized/);
-  assert.throws(() => buildManualAssessment({ disasterType: 'Typhoon', checks: ['roof'], costTier: 'free' }), /damage range/);
+test('manual input is validated strictly', () => {
+  const bad = (input, pattern) => assert.throws(() => normalizeManualInput(input), pattern);
+  bad({ items: [], costTier: 'under15' }, /at least one/);
+  bad({ items: [{ id: 'bogus' }], costTier: 'under15' }, /Unrecognized/);
+  bad({ items: [{ id: '__proto__' }], costTier: 'under15' }, /Unrecognized/);
+  bad({ items: [{ id: 'roof', level: 'ruined' }], costTier: 'under15' }, /how badly/);
+  bad({ items: [{ id: 'roof' }, { id: 'roof' }], costTier: 'under15' }, /twice/);
+  bad({ items: [{ id: 'roof', note: 'x'.repeat(301) }], costTier: 'under15' }, /300/);
+  bad({ items: [{ id: 'roof' }], flags: ['explode'], costTier: 'under15' }, /household impact/);
+  bad({ items: [{ id: 'roof' }], costTier: 'free' }, /damage range/);
+  bad({ items: [{ id: 'roof' }], customAmount: -5 }, /between/);
+  bad({ items: [{ id: 'roof' }], customAmount: 'NaN' }, /between/);
+  bad({ items: [{ id: 'roof' }], customAmount: 1e12 }, /between/);
+});
+
+test('the saved description comes only from validated checklist data', () => {
+  const text = describeManualInput({
+    items: [{ id: 'roof', level: 'major', note: 'Roof blown off' }],
+    flags: ['evacuated'],
+    costTier: 'under15'
+  });
+  assert.match(text, /Roof and upper structure: Major — Roof blown off/);
+  assert.match(text, /evacuate/);
 });

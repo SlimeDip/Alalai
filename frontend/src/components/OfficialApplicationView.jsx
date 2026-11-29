@@ -23,7 +23,7 @@ import {
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
 import { fetchSubsidyCatalog } from '../utils/subsidyApi';
 import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
-import { createApplicationFormData } from '../utils/applicationForm';
+import { applyCaseAutofill, createApplicationFormData, getCaseAutofillValues } from '../utils/applicationForm';
 import LocationFields from './LocationFields';
 
 const PROGRAM_REQUIRED_MESSAGE = 'Choose the aid program this application is for.';
@@ -48,6 +48,9 @@ export default function OfficialApplicationView({
   const [catalog, setCatalog] = useState([]);
   const [catalogError, setCatalogError] = useState('');
   const feedbackRef = useRef(null);
+  // Fields the user typed into themselves; case auto-fill never overwrites these.
+  const editedFieldsRef = useRef(new Set());
+  const [autofillNotice, setAutofillNotice] = useState(null);
   const isAccountUser = Boolean(user && !user.isGuest);
 
   // Bring the result of Save / Print into view; the message sits at the top of the page, while
@@ -120,13 +123,44 @@ export default function OfficialApplicationView({
     /sure|crop insurance|pcic|agricultural|farm|fish/i.test(program)
   );
 
+  const fillFromCase = (caseId, { force = false } = {}) => {
+    const recoveryCase = recoveryCases.find((candidate) => candidate.case_id === caseId);
+    if (!recoveryCase) {
+      setAutofillNotice(null);
+      return;
+    }
+    const edited = force ? new Set() : editedFieldsRef.current;
+    const { next, changed, previous } = applyCaseAutofill(
+      formData,
+      getCaseAutofillValues(recoveryCase),
+      edited
+    );
+    if (changed.length === 0) {
+      setAutofillNotice({ labels: [], previous: {}, empty: true });
+      return;
+    }
+    setFormData({ ...next, case_id: caseId });
+    setAutofillNotice({ labels: changed.map((entry) => entry.label), previous, empty: false });
+  };
+
+  const undoAutofill = () => {
+    if (!autofillNotice) return;
+    setFormData((prev) => ({ ...prev, ...autofillNotice.previous }));
+    setAutofillNotice(null);
+  };
+
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
+    if (name === 'case_id') {
+      setFormData((prev) => ({ ...prev, case_id: value || null }));
+      if (value) fillFromCase(value);
+      else setAutofillNotice(null);
+      return;
+    }
+    editedFieldsRef.current.add(name);
     setFormData((prev) => ({
       ...prev,
-      [name]: name === 'case_id'
-        ? (value || null)
-        : type === 'checkbox' ? checked : value,
+      [name]: type === 'checkbox' ? checked : value,
       ...(name === 'birth_date' && value
         ? { applicant_age: Math.max(0, Math.floor((Date.now() - new Date(`${value}T00:00:00`).getTime()) / 31557600000)) }
         : {}),
@@ -356,6 +390,30 @@ export default function OfficialApplicationView({
                   </option>
                 ))}
             </select>
+            {autofillNotice && (
+              <div role="status" className="autofill-notice">
+                {autofillNotice.empty ? (
+                  <span>{"Nothing new to fill in from this case. Your form already matches it or you edited those fields."}</span>
+                ) : (
+                  <span>
+                    <strong>{"Filled from this case"}</strong>: {autofillNotice.labels.join(', ')}.
+                  </span>
+                )}
+                <span className="autofill-actions">
+                  {!autofillNotice.empty && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={undoAutofill}>{"Undo"}</button>
+                  )}
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => fillFromCase(formData.case_id, { force: true })}>
+                    {"Replace all with case details"}
+                  </button>
+                </span>
+              </div>
+            )}
+            {formData.case_id && selectedCaseExists && !autofillNotice && (
+              <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 8 }} onClick={() => fillFromCase(formData.case_id)}>
+                {"Fill form from this case"}
+              </button>
+            )}
             {casesLoading && <p className="field-help">{"Loading your recovery cases…"}</p>}
             {casesError && <p role="alert" className="field-help">{casesError}</p>}
             {!isAccountUser && <p className="field-help">{"Sign in to choose from your saved recovery cases. You may continue without linking a case."}</p>}
@@ -477,6 +535,7 @@ export default function OfficialApplicationView({
                   barangay: 'barangay',
                   purokStreet: 'purok_street',
                 };
+                editedFieldsRef.current.add(keyMap[field]);
                 setFormData((prev) => ({ ...prev, [keyMap[field]]: value }));
               }}
               includeStreet={true}

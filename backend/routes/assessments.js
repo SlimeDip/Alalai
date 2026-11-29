@@ -3,10 +3,24 @@ import crypto from 'crypto';
 import multer from 'multer';
 import db from '../database.js';
 import { analyzeDisasterDamage } from '../services/aiService.js';
-import { buildManualAssessment, MANUAL_CHECK_DEFINITIONS, MANUAL_COST_TIERS } from '../services/manualAssessment.js';
+import { buildManualAssessment, describeManualInput, normalizeManualInput } from '../services/manualAssessment.js';
+import { sanitizeValue, UnsafeInputError } from '../middleware/sanitize.js';
 import { optionalAuthenticatedUser, requireAuthenticatedUser } from './auth.js';
 
 const router = express.Router();
+const DISASTER_TYPES = new Set([
+  'Typhoon', 'Flash Flood', 'Earthquake', 'Landslide', 'Fire',
+  'Volcanic Eruption', 'Tornado', 'Storm Surge', 'Drought'
+]);
+const FIELD_LIMITS = {
+  damageDescription: 2000,
+  applicantName: 120,
+  contactNumber: 40,
+  province: 120,
+  cityMunicipality: 120,
+  barangay: 120,
+  incidentDate: 10
+};
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024 },
@@ -74,12 +88,11 @@ function formatRecoveryCase(row) {
   };
 }
 
-function parseManualChecks(value) {
-  if (Array.isArray(value)) return value;
-  if (typeof value !== 'string' || !value.trim()) return null;
+function parseJsonField(value) {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string') return value;
   try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed : null;
+    return JSON.parse(value);
   } catch {
     return null;
   }
@@ -96,7 +109,9 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
       });
     }
 
-    const body = req.body;
+    // multipart bodies are parsed here, after the global JSON sanitizer, so clean them now.
+    const body = sanitizeValue(req.body);
+    req.body = body;
     if (body.userId !== undefined || body.user_id !== undefined) {
       return res.status(400).json({
         success: false,
@@ -113,7 +128,6 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
       'barangay',
       'incidentDate',
       'assessmentMode',
-      'costTier',
     ];
     for (const field of textFields) {
       if (body[field] != null && typeof body[field] !== 'string') {
@@ -158,32 +172,20 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
       incidentDate = new Date().toISOString().split('T')[0],
     } = req.body;
 
-    let manualChecks = null;
+    let manualInput = null;
     if (isManual) {
-      manualChecks = parseManualChecks(body.manualChecks);
-      const validChecks = manualChecks
-        && manualChecks.length > 0
-        && manualChecks.every((id) => typeof id === 'string' && Object.hasOwn(MANUAL_CHECK_DEFINITIONS, id));
-      if (!validChecks) {
-        return res.status(400).json({
-          success: false,
-          code: 'INVALID_MANUAL_ASSESSMENT',
-          error: 'Select at least one valid damage item.'
-        });
-      }
-      if (typeof body.costTier !== 'string' || !Object.hasOwn(MANUAL_COST_TIERS, body.costTier)) {
-        return res.status(400).json({
-          success: false,
-          code: 'INVALID_MANUAL_ASSESSMENT',
-          error: 'Select a valid estimated damage range.'
-        });
-      }
+      manualInput = {
+        items: parseJsonField(body.manualItems),
+        flags: parseJsonField(body.manualFlags),
+        costTier: body.costTier,
+        customAmount: body.customAmount
+      };
+      normalizeManualInput(manualInput); // throws INVALID_MANUAL_ASSESSMENT on bad input
     }
 
     // The manual description is built here from the validated checklist, never from client text.
     const damageDescription = isManual
-      ? `${[...new Set(manualChecks)].map((id) => MANUAL_CHECK_DEFINITIONS[id].label).join('. ')}. `
-        + `Estimated damage range selected by resident: ${MANUAL_COST_TIERS[body.costTier].label}.`
+      ? describeManualInput(manualInput)
       : submittedDescription;
 
     if (
@@ -196,17 +198,26 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
         error: 'Damage description or a damage image is required for assessment.'
       });
     }
-    if (typeof disasterType !== 'string' || disasterType.trim().length === 0) {
+    if (typeof disasterType !== 'string' || !DISASTER_TYPES.has(disasterType)) {
       return res.status(400).json({
         success: false,
-        error: 'Disaster type must be a non-empty string.'
+        error: 'Choose a supported disaster type.'
       });
+    }
+    for (const [field, limit] of Object.entries(FIELD_LIMITS)) {
+      if (typeof body[field] === 'string' && body[field].length > limit) {
+        return res.status(400).json({ success: false, error: `${field} must be ${limit} characters or fewer.` });
+      }
+    }
+    if (body.incidentDate != null && body.incidentDate !== ''
+      && (!/^\d{4}-\d{2}-\d{2}$/.test(body.incidentDate) || Number.isNaN(Date.parse(body.incidentDate)))) {
+      return res.status(400).json({ success: false, error: 'incidentDate must be a valid YYYY-MM-DD date.' });
     }
 
     const location = [barangay, cityMunicipality, province].filter(Boolean).join(', ') || 'Philippines';
 
     const assessmentResult = isManual
-      ? buildManualAssessment({ disasterType, checks: manualChecks, costTier: body.costTier })
+      ? buildManualAssessment({ disasterType, ...manualInput })
       : await analyzeDisasterDamage({
         disasterType,
         damageDescription,
@@ -340,6 +351,9 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
         reason: error.reason,
         error: error.message
       });
+    }
+    if (error instanceof UnsafeInputError) {
+      return res.status(400).json({ success: false, code: error.code, error: error.message });
     }
     if (error.code === 'INVALID_MANUAL_ASSESSMENT') {
       return res.status(400).json({ success: false, code: error.code, error: error.message });

@@ -26,6 +26,7 @@ import {
 import { runDamageAssessment } from '../utils/assessmentApi';
 import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
 import LocationFields from './LocationFields';
+import ManualChecklist, { createManualState, getManualProblem, toManualPayload } from './ManualChecklist';
 
 const DISASTERS = [
   { value: 'Typhoon', icon: Wind, title: 'Typhoon / Strong Winds', description: 'Strong winds, roof damage' },
@@ -37,22 +38,6 @@ const DISASTERS = [
   { value: 'Tornado', icon: Tornado, title: 'Tornado', description: 'Twister damage' },
   { value: 'Storm Surge', icon: Waves, title: 'Storm Surge', description: 'Sea water flooding the coast' },
   { value: 'Drought', icon: Sun, title: 'Drought', description: 'Dry spell hurting crops or water' },
-];
-
-const MANUAL_CHECK_KEYS = [
-  { id: 'roof', label: 'Roof and upper structure' },
-  { id: 'walls', label: 'Walls, doors, and windows' },
-  { id: 'flood', label: 'Flood or water damage' },
-  { id: 'agri', label: 'Crops or agricultural equipment' },
-  { id: 'store', label: 'Store, business, or livelihood tools' },
-  { id: 'medical', label: 'Medical or essential household items' }
-];
-
-const COST_TIERS = [
-  { value: 'under15', label: 'Under ₱15,000' },
-  { value: '15to40', label: '₱15,000 to ₱40,000' },
-  { value: '40to100', label: '₱40,000 to ₱100,000' },
-  { value: 'over100', label: 'Over ₱100,000' }
 ];
 
 const SCREENING_OUTCOME_LABELS = {
@@ -152,8 +137,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
     damageDescription: ''
   });
 
-  const [manualChecks, setManualChecks] = useState({});
-  const [costTier, setCostTier] = useState('15to40');
+  const [manualState, setManualState] = useState(createManualState);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -239,9 +223,12 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
       return;
     }
 
-    if (inputMethod === 'manual' && !Object.values(manualChecks).some(Boolean)) {
-      setErrorMsg("Check all damages that apply to your situation:");
-      return;
+    if (inputMethod === 'manual') {
+      const problem = getManualProblem(manualState);
+      if (problem) {
+        setErrorMsg(problem);
+        return;
+      }
     }
 
     setLoading(true);
@@ -250,11 +237,9 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
       const isManual = inputMethod === 'manual';
       const assessmentPayload = isManual
         ? {
-          assessmentMode: 'manual',
+          ...toManualPayload(manualState),
           disasterType: formData.disasterType,
-          householdSize: formData.householdSize,
-          manualChecks: MANUAL_CHECK_KEYS.filter((k) => manualChecks[k.id]).map((k) => k.id),
-          costTier
+          householdSize: formData.householdSize
         }
         : {
           assessmentMode: 'ai',
@@ -279,6 +264,8 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
         setErrorMsg("The uploaded image does not appear to show disaster-related damage. Please upload a clear photo of the affected property or area.");
       } else if (err.code === 'AI_UNAVAILABLE') {
         setErrorMsg("The AI damage analysis service is temporarily unavailable. Please try again in a few moments, or use the Manual Checklist method instead.");
+      } else if (err.code === 'INVALID_MANUAL_ASSESSMENT') {
+        setErrorMsg(err.message);
       } else if (err.code === 'MISSING_ANALYSIS_INPUT') {
         setErrorMsg("Please provide a damage description, a damage photo, or both before running the analysis.");
       } else {
@@ -304,7 +291,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
   const startAnotherAssessment = () => {
     setCurrentStep(1);
     setInputMethod(null);
-    setManualChecks({});
+    setManualState(createManualState());
     setResult(null);
     setErrorMsg('');
     clearImage();
@@ -453,7 +440,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
               <button type="button" className="method-card" onClick={() => setInputMethod('manual')}>
                 <ClipboardList size={32} aria-hidden />
                 <strong>{"Manual Damage Checklist"}</strong>
-                <p>{"Prefer not to type? Simply tick checkboxes for the items that were damaged in your home or farm."}</p>
+                <p>{"Prefer not to type? Tick what was damaged, say how badly, and give your estimated loss. Scored by fixed rules, with no AI involved."}</p>
                 <span className="method-action">{"Use Checklist"}</span>
               </button>
             </div>
@@ -501,37 +488,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
               )}
 
               {inputMethod === 'manual' && (
-                <>
-                  <p className="form-label" style={{ marginBottom: 12 }}>{"Check all damages that apply to your situation:"}</p>
-                  <div className="checklist-grid">
-                    {MANUAL_CHECK_KEYS.map(({ id, label }) => (
-                      <label key={id} className="checklist-item">
-                        <input
-                          type="checkbox"
-                          checked={!!manualChecks[id]}
-                          onChange={(e) =>
-                            setManualChecks((prev) => ({ ...prev, [id]: e.target.checked }))
-                          }
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                  </div>
-                  <div className="form-group" style={{ marginTop: 20 }}>
-                    <label className="form-label">{"Estimated Total Damage in Pesos (₱):"}</label>
-                    <select
-                      className="form-select form-input-lg"
-                      value={costTier}
-                      onChange={(e) => setCostTier(e.target.value)}
-                    >
-                      {COST_TIERS.map((tier) => (
-                        <option key={tier.value} value={tier.value}>
-                          {tier.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </>
+                <ManualChecklist value={manualState} onChange={setManualState} />
               )}
 
               <details className="optional-details">
@@ -654,10 +611,6 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
 
           <div style={{ marginTop: 28 }}>
             <h3 className="card-heading-lg" style={{ marginBottom: 8 }}>{"Aid programs you may qualify for"}</h3>
-            <p role="note" className="subsidy-screening-disclaimer">
-              {"Preliminary screening only. Not an official decision. Confirm requirements with the agency."}
-            </p>
-
             {eligibility.state === 'empty' ? (
               <p className="field-help">{"No program screening results are available for this assessment."}</p>
             ) : (

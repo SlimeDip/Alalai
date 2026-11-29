@@ -173,6 +173,7 @@ export default function AuthModal({
                   name="password"
                   required
                   minLength="12"
+                  maxLength="128"
                   value={formData.password}
                   onChange={update}
                   autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}

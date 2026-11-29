@@ -25,6 +25,61 @@ const scrypt = promisify(crypto.scrypt);
 const SESSION_COOKIE = 'tulong_bayan_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const HASH_BYTES = 64;
+const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const MAX_FAILED_LOGINS = 5;
+const LOCKOUT_MS = 15 * 60 * 1000;
+const COMMON_PASSWORDS = new Set([
+  'password1234', 'password12345', '123456789012', 'qwertyuiop12', 'iloveyou1234',
+  'administrator', 'welcome12345', 'letmein12345', 'philippines12', 'passwordpassword'
+]);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS login_attempts (
+    email TEXT PRIMARY KEY,
+    failures INTEGER NOT NULL DEFAULT 0,
+    locked_until INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+  )
+`);
+
+function lockoutRemainingMs(email) {
+  const row = db.prepare('SELECT locked_until FROM login_attempts WHERE email = ?').get(email);
+  return row ? Math.max(0, row.locked_until - Date.now()) : 0;
+}
+
+function recordFailedLogin(email) {
+  const now = Date.now();
+  const row = db.prepare('SELECT failures, updated_at FROM login_attempts WHERE email = ?').get(email);
+  // Failures older than the lockout window no longer count.
+  const failures = row && now - row.updated_at < LOCKOUT_MS ? row.failures + 1 : 1;
+  const lockedUntil = failures >= MAX_FAILED_LOGINS ? now + LOCKOUT_MS : 0;
+  db.prepare(`
+    INSERT INTO login_attempts (email, failures, locked_until, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(email) DO UPDATE SET
+      failures = excluded.failures, locked_until = excluded.locked_until, updated_at = excluded.updated_at
+  `).run(email, failures, lockedUntil, now);
+}
+
+function clearFailedLogins(email) {
+  db.prepare('DELETE FROM login_attempts WHERE email = ?').run(email);
+}
+
+function passwordProblem(password, email = '') {
+  if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
+    return 'Password must be 12 to 128 characters long.';
+  }
+  if (/\s/.test(password) && password.trim().length < 12) {
+    return 'Password must be 12 to 128 characters long.';
+  }
+  if (new Set(password).size < 5) {
+    return 'Choose a less repetitive password.';
+  }
+  if (COMMON_PASSWORDS.has(password.toLowerCase())
+    || (email && password.toLowerCase() === String(email).trim().toLowerCase())) {
+    return 'That password is too easy to guess. Choose a different one.';
+  }
+  return null;
+}
 
 function publicUser(row) {
   const legacyParts = (row.full_name || '').trim().split(/\s+/).filter(Boolean);
@@ -81,7 +136,8 @@ function getSessionToken(req) {
     .split(';')
     .map((part) => part.trim())
     .find((part) => part.startsWith(`${SESSION_COOKIE}=`));
-  return cookie ? cookie.slice(SESSION_COOKIE.length + 1) : null;
+  const token = cookie ? cookie.slice(SESSION_COOKIE.length + 1) : null;
+  return token && SESSION_TOKEN_PATTERN.test(token) ? token : null;
 }
 
 function hashToken(token) {
@@ -144,30 +200,22 @@ export function requireAuthenticatedUser(req, res, next) {
     }
 
     const session = db.prepare(`
-      SELECT users.*, auth_sessions.created_at
+      SELECT users.*, auth_sessions.expires_at AS session_expires_at
       FROM auth_sessions
       JOIN users ON users.user_id = auth_sessions.user_id
       WHERE auth_sessions.token_hash = ?
         AND auth_sessions.expires_at > CURRENT_TIMESTAMP
     `).get(hashToken(token));
     if (!session) {
+      clearSessionCookie(res);
       return res.status(401).json({ success: false, error: 'Authentication is required.' });
     }
 
-    // Sliding session renewal - refresh if past half TTL
-    const halfTTL = SESSION_TTL_MS / 2;
-    const sessionAge = Date.now() - new Date(session.created_at).getTime();
-    if (sessionAge > halfTTL) {
-      const newExpiry = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-      try {
-        db.prepare('UPDATE auth_sessions SET expires_at = ? WHERE token_hash = ?').run(
-          newExpiry.replace('T', ' ').slice(0, 19),
-          hashToken(token)
-        );
-      } catch {}
-      try {
-        db.prepare('UPDATE sessions SET expires_at = ? WHERE token = ?').run(newExpiry, token);
-      } catch {}
+    // Sliding renewal: extend only once less than half of the lifetime remains.
+    const expiresAt = new Date(`${session.session_expires_at.replace(' ', 'T')}Z`).getTime();
+    if (Number.isFinite(expiresAt) && expiresAt - Date.now() < SESSION_TTL_MS / 2) {
+      db.prepare('UPDATE auth_sessions SET expires_at = ? WHERE token_hash = ?')
+        .run(expiryTimestamp(), hashToken(token));
       setSessionCookie(res, token);
     }
 
@@ -233,6 +281,7 @@ router.post('/register', registerLimiter, async (req, res) => {
       || typeof password !== 'string'
       || password.length < 12
       || password.length > 128
+      || /[\u0000-\u001F\u007F<>]/.test(`${nameForCompatibility}${email}`)
     ) {
       return res.status(400).json({
         success: false,
@@ -241,6 +290,10 @@ router.post('/register', registerLimiter, async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    const weakPassword = passwordProblem(password, normalizedEmail);
+    if (weakPassword) {
+      return res.status(400).json({ success: false, error: weakPassword });
+    }
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(normalizedEmail)) {
       return res.status(409).json({ success: false, error: 'Unable to register with those details.' });
     }
@@ -308,11 +361,32 @@ router.post('/login', loginLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Email and password are required.' });
     }
 
+    if (email.length > 254 || password.length > 128) {
+      return res.status(400).json({ success: false, error: 'Email or password is incorrect.' });
+    }
+
     const normalizedEmail = email.trim().toLowerCase();
+    const lockedMs = lockoutRemainingMs(normalizedEmail);
+    if (lockedMs > 0) {
+      res.setHeader('Retry-After', String(Math.ceil(lockedMs / 1000)));
+      return res.status(429).json({
+        success: false,
+        error: 'Too many failed sign-in attempts. Please try again in a few minutes.'
+      });
+    }
+
     const user = db.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail);
     const passwordMatches = await verifyPassword(password, user?.password_hash);
     if (!user || !passwordMatches) {
+      recordFailedLogin(normalizedEmail);
       return res.status(401).json({ success: false, error: 'Email or password is incorrect.' });
+    }
+    clearFailedLogins(normalizedEmail);
+
+    // Rotate: a session cookie sent with the login request is revoked, never reused.
+    const previousToken = getSessionToken(req);
+    if (previousToken) {
+      db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(hashToken(previousToken));
     }
 
     const sessionToken = createSession(user.user_id);
@@ -403,6 +477,48 @@ router.patch('/me', requireAuthenticatedUser, (req, res) => {
   } catch (error) {
     console.error('Error updating user profile:', error);
     return res.status(500).json({ success: false, error: 'Unable to update profile.' });
+  }
+});
+
+router.post('/change-password', requireAuthenticatedUser, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+      return res.status(400).json({ success: false, error: 'Current and new passwords are required.' });
+    }
+    const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
+    if (!(await verifyPassword(currentPassword, user?.password_hash))) {
+      return res.status(403).json({ success: false, error: 'Current password is incorrect.' });
+    }
+    const problem = passwordProblem(newPassword, user.email);
+    if (problem) return res.status(400).json({ success: false, error: problem });
+    if (newPassword === currentPassword) {
+      return res.status(400).json({ success: false, error: 'Choose a password you have not used just now.' });
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    const sessionToken = db.transaction(() => {
+      db.prepare('UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(passwordHash, user.user_id);
+      // Sign out every device, then issue a fresh session for this one.
+      db.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(user.user_id);
+      return createSession(user.user_id);
+    })();
+    setSessionCookie(res, sessionToken);
+    return res.json({ success: true, csrfToken: csrfTokenFor(sessionToken) });
+  } catch (error) {
+    console.error('Error changing password:', error);
+    return res.status(500).json({ success: false, error: 'Unable to change password.' });
+  }
+});
+
+router.post('/logout-all', requireAuthenticatedUser, (req, res) => {
+  try {
+    db.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(req.user.user_id);
+    clearSessionCookie(res);
+    return res.json({ success: true });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Unable to sign out all devices.' });
   }
 });
 
