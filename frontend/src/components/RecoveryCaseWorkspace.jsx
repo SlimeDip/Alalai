@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatCategoryLabel } from '../utils/textClean';
 import {
   ArrowLeft,
   ArrowRight,
@@ -543,7 +544,7 @@ function CaseDetail({
               {detail.damageCategories.length > 0 && (
                 <div className="chip-row">
                   {detail.damageCategories.map((category, index) => (
-                    <span className="badge badge-agency" key={`${category}-${index}`}>{category}</span>
+                    <span className="badge badge-agency" key={`${category}-${index}`}>{formatCategoryLabel(category)}</span>
                   ))}
                 </div>
               )}
@@ -586,7 +587,7 @@ function CaseDetail({
               {losses.map((loss, index) => (
                 <li className="recovery-case-loss" key={loss.loss_record_id || index}>
                   <div>
-                    <strong>{loss.item_category || loss.item_name || loss.loss_type || 'Loss category not recorded'}</strong>
+                    <strong>{formatCategoryLabel(loss.item_category || loss.item_name || loss.loss_type) || 'Loss category not recorded'}</strong>
                     {loss.condition && <span>{loss.condition}</span>}
                     {loss.description && <p>{loss.description}</p>}
                   </div>

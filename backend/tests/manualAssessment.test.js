@@ -87,3 +87,22 @@ test('the saved description comes only from validated checklist data', () => {
   assert.match(text, /Roof and upper structure: Major — Roof blown off/);
   assert.match(text, /evacuate/);
 });
+
+test('with no amount or range the estimate is auto-calculated from items and levels', async () => {
+  const { autoEstimateRange } = await import('../services/manualAssessment.js');
+  const items = [{ id: 'roof', level: 'major' }, { id: 'flood', level: 'minor' }];
+  assert.deepEqual(autoEstimateRange(items), { min: 17000, max: 56000 });
+
+  const result = buildManualAssessment({ disasterType: 'Typhoon', items });
+  assert.equal(result.cost_basis, 'auto');
+  assert.equal(result.estimated_cost_min, 17000);
+  assert.equal(result.estimated_cost_max, 56000);
+  assert.match(result.damage_summary, /auto-calculated/);
+  assert.match(describeManualInput({ items }), /auto-calculated/);
+
+  const bigger = buildManualAssessment({
+    disasterType: 'Typhoon',
+    items: [{ id: 'roof', level: 'destroyed' }, { id: 'flood', level: 'minor' }]
+  });
+  assert.ok(bigger.estimated_cost_max > result.estimated_cost_max);
+});

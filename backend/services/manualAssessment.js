@@ -68,6 +68,27 @@ export const MANUAL_IMPACT_FLAGS = Object.freeze({
   injury: { label: 'Someone in the household was injured', points: 10 }
 });
 
+// Typical repair/replacement cost range (PHP) per item and damage level, used for the
+// auto-calculated estimate. Keep in sync with AUTO_COST_TABLE in the frontend ManualChecklist.
+export const MANUAL_AUTO_COSTS = Object.freeze({
+  roof: { minor: [3000, 10000], major: [15000, 50000], destroyed: [50000, 150000] },
+  walls: { minor: [2000, 8000], major: [10000, 40000], destroyed: [40000, 120000] },
+  flood: { minor: [2000, 6000], major: [8000, 25000], destroyed: [25000, 80000] },
+  agri: { minor: [3000, 10000], major: [10000, 40000], destroyed: [40000, 150000] },
+  store: { minor: [3000, 10000], major: [10000, 50000], destroyed: [50000, 200000] },
+  medical: { minor: [1000, 5000], major: [5000, 20000], destroyed: [20000, 60000] }
+});
+
+export function autoEstimateRange(items) {
+  return items.reduce(
+    (total, item) => {
+      const [min, max] = MANUAL_AUTO_COSTS[item.id][item.level];
+      return { min: total.min + min, max: total.max + max };
+    },
+    { min: 0, max: 0 }
+  );
+}
+
 export const MANUAL_MAX_CUSTOM_AMOUNT = 10_000_000;
 export const MANUAL_MAX_NOTE_LENGTH = 300;
 
@@ -155,6 +176,8 @@ export function normalizeManualInput(raw) {
       throw manualAssessmentError('Enter a damage amount between ₱1 and ₱10,000,000.');
     }
     customAmount = Math.round(amount);
+  } else if (raw?.costTier === undefined || raw?.costTier === null || raw?.costTier === '') {
+    // No amount or range given: the estimate is auto-calculated from the items and their levels.
   } else {
     costTier = raw?.costTier;
     if (typeof costTier !== 'string' || !Object.hasOwn(MANUAL_COST_TIERS, costTier)) {
@@ -193,6 +216,12 @@ export function buildManualAssessment({ disasterType, ...rawInput }) {
     costMax = roundToHundred(customAmount * 1.2);
     costScore = costScoreFor(customAmount);
     costLabel = `about ₱${customAmount.toLocaleString('en-PH')}`;
+  } else if (costTier == null) {
+    const range = autoEstimateRange(items);
+    costMin = range.min;
+    costMax = range.max;
+    costScore = costScoreFor((range.min + range.max) / 2);
+    costLabel = `about ₱${range.min.toLocaleString('en-PH')} to ₱${range.max.toLocaleString('en-PH')} (auto-calculated)`;
   } else {
     const tier = MANUAL_COST_TIERS[costTier];
     costMin = tier.min;
@@ -254,7 +283,7 @@ export function buildManualAssessment({ disasterType, ...rawInput }) {
       id, label: definition.label, level, note
     })),
     manual_flags: flags,
-    cost_basis: customAmount != null ? 'custom_amount' : 'cost_tier',
+    cost_basis: customAmount != null ? 'custom_amount' : costTier == null ? 'auto' : 'cost_tier',
     cost_tier: costTier
   };
 
@@ -269,8 +298,13 @@ export function describeManualInput(rawInput) {
     return `${MANUAL_CHECK_DEFINITIONS[item.id].label}: ${MANUAL_DAMAGE_LEVELS[item.level].label}${note}`;
   });
   if (flags.length) lines.push(`Household impact: ${flags.map((flag) => MANUAL_IMPACT_FLAGS[flag].label).join('; ')}`);
-  lines.push(`Estimated damage: ${customAmount != null
-    ? `about ₱${customAmount.toLocaleString('en-PH')}`
-    : MANUAL_COST_TIERS[costTier].label}`);
+  let estimate;
+  if (customAmount != null) estimate = `about ₱${customAmount.toLocaleString('en-PH')}`;
+  else if (costTier != null) estimate = MANUAL_COST_TIERS[costTier].label;
+  else {
+    const range = autoEstimateRange(items);
+    estimate = `₱${range.min.toLocaleString('en-PH')} to ₱${range.max.toLocaleString('en-PH')} (auto-calculated)`;
+  }
+  lines.push(`Estimated damage: ${estimate}`);
   return lines.join('\n');
 }

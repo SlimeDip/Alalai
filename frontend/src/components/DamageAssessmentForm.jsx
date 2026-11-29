@@ -1,4 +1,4 @@
-import { stripPlanningEstimate } from '../utils/textClean';
+import { formatCategoryLabel, stripPlanningEstimate } from '../utils/textClean';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   AlertTriangle,
@@ -462,7 +462,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
                     />
                   </div>
                   <div className="form-group">
-                    <label className="form-label">{"Add a damage photo (optional)"}</label>
+                    <label className="form-label">{"Add a damage photo · optional"}</label>
                     <p className="field-help">{"JPG, PNG or WebP, up to 8 MB. The photo must match the selected disaster."}</p>
                     {!damageImage ? (
                       <label className="upload-drop">
@@ -492,7 +492,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
               )}
 
               <details className="optional-details">
-                <summary>{"Applicant Full Name"} & {"Address (Purok, Barangay, City, Province)"} ({"optional"})</summary>
+                <summary>{"Applicant name and address"} · {"optional"}</summary>
                 <div className="form-grid" style={{ marginTop: 12 }}>
                   <div className="form-group">
                     <label className="form-label"><User size={15} /> {"Applicant Full Name"}</label>
@@ -567,7 +567,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
                 <dt>{"Damage categories"}</dt>
                 <dd className="report-tags">
                   {result.damage_categories?.length
-                    ? result.damage_categories.map((cat, idx) => <span key={idx}>{cat}</span>)
+                    ? result.damage_categories.map((cat, idx) => <span key={idx}>{formatCategoryLabel(cat)}</span>)
                     : <em>{"None identified"}</em>}
                 </dd>
               </div>
