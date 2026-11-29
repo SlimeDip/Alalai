@@ -4,11 +4,9 @@ import {
   FileText,
   FolderOpen,
   HandCoins,
-  LayoutDashboard,
   PlusCircle,
   Search,
-  Printer,
-  ClipboardCheck
+  Printer
 } from 'lucide-react';
 import { fetchAccountApplications } from '../utils/applicationStorage';
 import { fetchAidLedger } from '../utils/aidApi';
@@ -112,30 +110,17 @@ export default function RecoveryDashboard({
   }, [isAccountUser, refreshVersion]);
 
   const view = getRecoveryDashboardView({ loading, error, data });
-  const nextActions = useMemo(
-    () => (data ? getRecoveryDashboardNextActions(data) : []),
-    [data]
-  );
-
-  const runNextAction = (action) => {
-    if (action.type === 'start-case') onStartCase();
-    if (action.type === 'prepare-application') onPrepareApplication(action.recoveryCase);
-    if (action.type === 'review-application') onOpenApplication(action.application);
-  };
 
   return (
     <section className="recovery-dashboard">
-      <div className="modern-card recovery-hero">
-        <div className="recovery-hero-icon"><LayoutDashboard size={26} /></div>
-        <div>
-          <h1 className="card-heading-lg" style={{ marginBottom: 0 }}>{"Recovery Dashboard"}</h1>
-        </div>
+      <header className="dash-header">
+        <h1>{"Recovery Dashboard"}</h1>
         {!isAccountUser && (
-          <button type="button" className="btn btn-primary btn-lg" onClick={onOpenLogin}>
-            {"Sign In"} <ArrowRight size={17} />
+          <button type="button" className="btn btn-primary" onClick={onOpenLogin}>
+            {"Sign In"} <ArrowRight size={16} />
           </button>
         )}
-      </div>
+      </header>
 
       {!isAccountUser && (
         <div className="modern-card guest-dashboard-notice">
@@ -215,7 +200,6 @@ export default function RecoveryDashboard({
               {data.inKindEstimatedValue != null && (
                 <p>{"Estimated in-kind value (self-reported)"}: {peso(data.inKindEstimatedValue)}</p>
               )}
-              <p role="note" className="recovery-dashboard-disclaimer">{"These are user-recorded entries, not independently verified government assistance, approvals, or official receipts."}</p>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenAidLedger()}>
                 {"Open aid ledger"}
               </button>
@@ -223,34 +207,10 @@ export default function RecoveryDashboard({
 
           </div>
 
-          {nextActions.length > 0 && (
-            <section className="recovery-dashboard-next-actions" aria-labelledby="recovery-next-actions-heading">
-              <h2 id="recovery-next-actions-heading" className="recovery-section-heading">
-                {"Next actions from your records"}
-              </h2>
-              <div className="recovery-dashboard-action-list">
-                {nextActions.map((action, index) => (
-                  <div className="recovery-dashboard-action" key={`${action.type}-${action.caseId || action.application?.id || index}`}>
-                    <div>
-                      <strong>{ACTION_LABELS[action.type] || 'Continue recovery workflow'}</strong>
-                      {action.recoveryCase && (
-                        <p className="card-subheading">
-                          {[getCaseTitle(action.recoveryCase), getCaseLocation(action.recoveryCase)].filter(Boolean).join(' · ')}
-                        </p>
-                      )}
-                    </div>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => runNextAction(action)}>
-                      {"Continue"} <ArrowRight size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
         </>
       )}
-      <section aria-labelledby="dash-quick-heading">
-        <h2 id="dash-quick-heading" className="recovery-section-heading">{"Quick actions"}</h2>
+      <section className="modern-card dash-card" aria-labelledby="dash-quick-heading">
+        <h2 id="dash-quick-heading" className="dash-card-title">{"Quick actions"}</h2>
         <div className="dash-quick-grid">
           <button type="button" className="dash-quick" onClick={onStartCase}>
             <PlusCircle size={22} aria-hidden /><strong>{"Start new case"}</strong><span>{"Assess damage"}</span>
@@ -265,20 +225,6 @@ export default function RecoveryDashboard({
             <HandCoins size={22} aria-hidden /><strong>{"Aid ledger"}</strong><span>{"Track what you received"}</span>
           </button>
         </div>
-      </section>
-
-      <section className="modern-card dash-checklist" aria-labelledby="dash-checklist-heading">
-        <div className="dash-checklist-head">
-          <ClipboardCheck size={20} color="var(--primary)" aria-hidden />
-          <h2 id="dash-checklist-heading">{"Recovery checklist"}</h2>
-        </div>
-        <ol>
-          <li>{"Photograph all damage before cleaning up."}</li>
-          <li>{"Complete a damage assessment for your household."}</li>
-          <li>{"Review matching aid programs and their requirements."}</li>
-          <li>{"Print your application and bring it with a valid ID."}</li>
-          <li>{"Record any assistance you receive in the aid ledger."}</li>
-        </ol>
       </section>
     </section>
   );

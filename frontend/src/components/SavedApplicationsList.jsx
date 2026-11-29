@@ -1,3 +1,4 @@
+import { normalizeRecoverySeverity } from '../utils/recoveryCaseWorkspace';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
@@ -148,9 +149,8 @@ export default function SavedApplicationsList({
           const key = rowKey(item, accountBacked);
           const renaming = renamingKey === key;
           const program = getApplicationProgram(item);
-          const hasCustomName = Boolean(item.application_name);
           return (
-            <div key={item.id} className="record-row">
+            <div key={item.id} className={`record-row sev-${normalizeRecoverySeverity(item.damage_level)}`}>
               <div>
                 {renaming ? (
                   <form
@@ -199,12 +199,7 @@ export default function SavedApplicationsList({
                   </div>
                 )}
                 <div className="record-meta">
-                  {hasCustomName && (
-                    <span style={{ fontSize: 12, color: 'var(--slate-500)' }}>
-                      {item.reference_number}
-                    </span>
-                  )}
-                  <span className="badge badge-agency">{item.damage_level || "Draft"}</span>
+                  {item.damage_level && <span className="sr-only">{`Damage level: ${item.damage_level}`}</span>}
                   <span style={{ fontSize: 12, color: 'var(--slate-500)' }}>
                     {item.incident_date}
                   </span>
@@ -258,7 +253,6 @@ export default function SavedApplicationsList({
             <Archive size={20} color="var(--primary)" />
             {"Saved Applications"}
           </h2>
-          <p className="card-subheading">{"Account records sync through your signed-in account. Older browser-only records remain separate on this device."}</p>
         </div>
       </div>
 
@@ -297,11 +291,8 @@ export default function SavedApplicationsList({
       {(!isAccountUser || browserApplications.length > 0) && (
         <section style={{ marginTop: isAccountUser ? 24 : 0 }}>
           <h3 className="application-section-heading">
-            {isAccountUser ? "Records that could not be moved to your account" : "Guest applications"}
+            {isAccountUser ? "Needs more details" : "This device only"}
           </h3>
-          <p className="card-subheading" style={{ marginBottom: 12 }}>
-            {isAccountUser ? "These browser-only records have no aid program or are missing details, so they could not be moved automatically. Open one, complete it and save it to move it to your account." : "Guest records are stored only in this browser and are not available on other devices. They move to your account automatically when you sign in."}
-          </p>
           {renderRecords(filtered.browser, false)}
         </section>
       )}

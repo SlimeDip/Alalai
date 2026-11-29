@@ -34,7 +34,9 @@ export function normalizeApplicationName(name) {
 
 // A saved application is shown by its custom name when it has one, otherwise by its reference number.
 export function getApplicationTitle(application) {
+  const program = getApplicationProgram(application);
   return normalizeApplicationName(application?.application_name)
+    || (program ? `${program} application` : '')
     || application?.reference_number
     || 'Untitled application';
 }

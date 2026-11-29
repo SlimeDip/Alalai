@@ -1,3 +1,4 @@
+import { stripPlanningEstimate } from '../utils/textClean';
 import React, { useEffect, useState } from 'react';
 import { Layers, ArrowRight, Search, SlidersHorizontal, X, ExternalLink, CheckCircle2, ListChecks } from 'lucide-react';
 import { getCatalogProgramPresentation, getVisiblePrograms } from '../utils/subsidyPresentation';
@@ -122,7 +123,7 @@ export default function SubsidyCatalog({ onSelectSubsidyForApplication}) {
                   </span>
                 </div>
                 <h3 className="catalog-title">{sub.title}</h3>
-                <p className="catalog-purpose">{program.purpose}</p>
+                <p className="catalog-purpose">{stripPlanningEstimate(program.purpose)}</p>
                 {program.lastReviewedOn && (
                   <p className="catalog-meta">{"Reviewed"} {program.lastReviewedOn}</p>
                 )}
@@ -189,11 +190,8 @@ export default function SubsidyCatalog({ onSelectSubsidyForApplication}) {
               {selectedModalSubsidy.details && selectedModalSubsidy.details !== selectedProgram.purpose && (
                 <section>
                   <h4>{"Program details"}</h4>
-                  <p>{selectedModalSubsidy.details}</p>
+                  <p>{stripPlanningEstimate(selectedModalSubsidy.details)}</p>
                 </section>
-              )}
-              {selectedModalSubsidy.application_channel && (
-                <p className="subsidy-channel">{selectedModalSubsidy.application_channel}</p>
               )}
 
               <div className="catalog-modal-lists">

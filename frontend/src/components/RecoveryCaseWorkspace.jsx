@@ -152,7 +152,6 @@ function ProgramRow({
             {maxAmount > 0 && (
               <span className="case-program-amount">
                 Up to <strong>{peso(maxAmount)}</strong>
-                <small>planning estimate</small>
               </span>
             )}
           </div>
@@ -227,9 +226,6 @@ function Recommendations({ programs, applications, caseId, onApply, onOpenApplic
 
   return (
     <>
-      <p role="note" className="subsidy-screening-disclaimer">
-        {'This is preliminary screening, not an official eligibility determination. A program listed here does not guarantee approval. The screening may not account for every agency requirement. Verify current program details and requirements with the responsible agency.'}
-      </p>
       <div className="recovery-case-recommendations" id="case-program-list">
         {list.visiblePrograms.map((program, index) => {
           const key = program.id || program.program_id || `${program.title || 'program'}-${index}`;
@@ -483,9 +479,6 @@ function CaseDetail({
         <div><span>Loss records</span><strong>{losses.length}</strong></div>
         <div><span>Applications</span><strong>{applicationsLoading ? '…' : relatedApplications.length}</strong></div>
       </div>
-      <p role="note" className="recovery-case-disclaimer">
-        Amounts are unverified estimates, not official decisions.
-      </p>
 
       <div className="recovery-case-action-layout">
         <button
@@ -503,13 +496,6 @@ function CaseDetail({
           onClick={() => onNavigateToWorkflow('aid', recoveryCase.case_id)}
         >
           <HandCoins size={15} /> Aid ledger
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary case-delete-btn"
-          onClick={() => setConfirmingDelete(true)}
-        >
-          <Trash2 size={15} /> Delete case
         </button>
       </div>
       {confirmingDelete && (
@@ -646,6 +632,13 @@ function CaseDetail({
           </>
         )}
       </div>
+
+      <details className="case-more">
+        <summary>More options</summary>
+        <button type="button" className="case-delete-link" onClick={() => setConfirmingDelete(true)}>
+          <Trash2 size={12} aria-hidden /> Delete this case…
+        </button>
+      </details>
     </article>
   );
 }
@@ -803,15 +796,13 @@ export default function RecoveryCaseWorkspace({
                   <button
                     type="button"
                     key={recoveryCase.case_id}
-                    className={`recovery-case-list-item${selected ? ' is-selected' : ''}`}
+                    className={`recovery-case-list-item sev-${normalizeRecoverySeverity(recoveryCase.severity_level)}${selected ? ' is-selected' : ''}`}
                     aria-pressed={selected}
                     onClick={() => selectCase(recoveryCase.case_id)}
                   >
                     <span className="recovery-case-list-top">
                       <strong>{getCaseTitle(recoveryCase, caseNames)}</strong>
-                      {recoveryCase.severity_level && (
-                        <span className={`badge ${SEVERITY_BADGE[normalizeRecoverySeverity(recoveryCase.severity_level)]}`}>{recoveryCase.severity_level}</span>
-                      )}
+                      {recoveryCase.severity_level && <span className="sr-only">{`Severity: ${recoveryCase.severity_level}`}</span>}
                     </span>
                     <span className="recovery-case-list-meta"><MapPin size={13} aria-hidden /> {getRecoveryCaseDetailModel(recoveryCase).location || 'Location not recorded'}</span>
                     {(recoveryCase.incident_date || recoveryCase.created_at) && (

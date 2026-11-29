@@ -332,7 +332,6 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
       <div className="aid-ledger-head">
         <div>
           <h1 className="card-heading-lg" style={{ marginBottom: 4 }}>{"Aid Received Ledger"}</h1>
-          <p role="note" className="aid-ledger-note">{"Self-reported records. Not official receipts or proof of agency distribution."}</p>
         </div>
       </div>
 

@@ -1,3 +1,4 @@
+import { stripPlanningEstimate } from '../utils/textClean';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   AlertTriangle,
@@ -27,15 +28,15 @@ import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
 import LocationFields from './LocationFields';
 
 const DISASTERS = [
-  { value: 'Typhoon', icon: Wind, title: 'Typhoon / Strong Winds', description: 'Violent winds, blown off roofs, fallen trees' },
-  { value: 'Flash Flood', icon: Droplets, title: 'Flood / Flash Flood', description: 'Overflowing rivers, submerged houses, damaged crops' },
-  { value: 'Earthquake', icon: Activity, title: 'Earthquake', description: 'Ground shaking, cracked walls, collapsed structures' },
-  { value: 'Landslide', icon: Mountain, title: 'Landslide / Mudflow', description: 'Soil erosion, mud ingress, foundation damage' },
-  { value: 'Fire', icon: Flame, title: 'Fire Incident', description: 'Residential fire or electrical fire damage' },
-  { value: 'Volcanic Eruption', icon: CloudFog, title: 'Volcanic Ashfall', description: 'Heavy ash on roof, air quality emergency' },
-  { value: 'Tornado', icon: Tornado, title: 'Tornado', description: 'Extreme rotating winds and structural damage' },
-  { value: 'Storm Surge', icon: Waves, title: 'Storm Surge', description: 'Coastal flooding caused by a severe storm' },
-  { value: 'Drought', icon: Sun, title: 'Drought', description: 'Extended lack of rain affecting water and livelihoods' },
+  { value: 'Typhoon', icon: Wind, title: 'Typhoon / Strong Winds', description: 'Strong winds, roof damage' },
+  { value: 'Flash Flood', icon: Droplets, title: 'Flood / Flash Flood', description: 'Water in homes or farms' },
+  { value: 'Earthquake', icon: Activity, title: 'Earthquake', description: 'Cracked or collapsed walls' },
+  { value: 'Landslide', icon: Mountain, title: 'Landslide / Mudflow', description: 'Mud, soil or rocks hit the home' },
+  { value: 'Fire', icon: Flame, title: 'Fire Incident', description: 'Home or property burned' },
+  { value: 'Volcanic Eruption', icon: CloudFog, title: 'Volcanic Ashfall', description: 'Ash on roofs and crops' },
+  { value: 'Tornado', icon: Tornado, title: 'Tornado', description: 'Twister damage' },
+  { value: 'Storm Surge', icon: Waves, title: 'Storm Surge', description: 'Sea water flooding the coast' },
+  { value: 'Drought', icon: Sun, title: 'Drought', description: 'Dry spell hurting crops or water' },
 ];
 
 const MANUAL_CHECK_KEYS = [
@@ -350,8 +351,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
 
       {currentStep === 1 && (
         <div className="modern-card">
-          <h2 className="card-heading-lg">{"Select the Disaster You Experienced"}</h2>
-          <p className="card-subheading-lg">{"Please choose which calamity affected your home or livelihood."}</p>
+          <h2 className="card-heading-lg">{"What disaster hit you?"}</h2>
 
           <div className="disaster-grid" role="group" aria-label="Type of disaster">
             {DISASTERS.map(({ value, icon: Icon, title, description }) => {
@@ -378,11 +378,6 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
               );
             })}
           </div>
-          <p className="disaster-selected-note" role="status" aria-live="polite">
-            {formData.disasterType
-              ? <>Selected: <strong>{DISASTERS.find((item) => item.value === formData.disasterType)?.title}</strong></>
-              : 'No disaster selected yet.'}
-          </p>
 
           <div className="form-group" style={{ maxWidth: 280, marginTop: 20 }}>
             <label className="form-label">
@@ -469,14 +464,14 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
               {inputMethod === 'ai' && (
                 <>
                   <div className="form-group">
-                    <label className="form-label">{"Describe what happened to your home or belongings"}</label>
                     <textarea
                       name="damageDescription"
+                      aria-label="Describe the damage to your home or belongings"
                       value={formData.damageDescription}
                       onChange={handleChange}
                       rows={5}
                       className="form-textarea form-input-lg"
-                      placeholder={"Example: Strong typhoon winds tore off 10 GI sheets from our roof. Rain water flooded the bedrooms and damaged our rice sacks and mattress..."}
+                      placeholder={"Example: The typhoon blew off our roof. The bedroom flooded and our mattress and rice were ruined."}
                     />
                   </div>
                   <div className="form-group">
@@ -687,7 +682,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
                         {sub.title || "Program title unavailable"}
                       </h4>
                       {sub.short_description && (
-                        <p className="program-card-desc">{sub.short_description}</p>
+                        <p className="program-card-desc">{stripPlanningEstimate(sub.short_description)}</p>
                       )}
                       <button
                         type="button"

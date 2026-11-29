@@ -15,7 +15,7 @@ export default function Footer({ onNavigate }) {
         <div className="site-footer-brand">
           <BrandLogo variant="icon" />
           <strong>Alalai</strong>
-          <p>Free disaster-relief navigator. We help you prepare intake forms; we do not give out aid.</p>
+          <p>Prepare. Apply. Recover.</p>
         </div>
         <nav aria-label="Footer" className="site-footer-col">
           <h2>Explore</h2>

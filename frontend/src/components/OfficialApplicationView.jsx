@@ -319,7 +319,6 @@ export default function OfficialApplicationView({
                     ))}
                 </optgroup>
               </select>
-              <p className="field-help">{"Each application is filed for one program. The requested amount starts at that program's planning estimate and can be changed below."}</p>
               {catalogError && <p role="alert" className="field-help">{catalogError}</p>}
             </div>
           </section>
@@ -357,7 +356,6 @@ export default function OfficialApplicationView({
                   </option>
                 ))}
             </select>
-            <p className="field-help">{"Choose the case this application concerns. Linking is optional; Alalai will not select a case automatically."}</p>
             {casesLoading && <p className="field-help">{"Loading your recovery cases…"}</p>}
             {casesError && <p role="alert" className="field-help">{casesError}</p>}
             {!isAccountUser && <p className="field-help">{"Sign in to choose from your saved recovery cases. You may continue without linking a case."}</p>}
@@ -676,16 +674,6 @@ export default function OfficialApplicationView({
             </label>
           </div>
             <div className="app-actions">
-              <button
-                type="button"
-                className="btn btn-secondary btn-lg"
-                onClick={() => {
-                  setActiveView('preview');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-              >
-                <Eye size={16} /> {"Preview A4 form"}
-              </button>
               <button type="button" className="btn btn-primary btn-lg" disabled={saving} onClick={handleSaveToDatabase}>
                 <Save size={16} /> {saving ? '…' : "Save Application"}
               </button>
@@ -707,14 +695,6 @@ export default function OfficialApplicationView({
             <div>
               {"A4 format: This form is designed to fit on one standard A4 page (210mm x 297mm). Saving or printing does not submit it to an agency."}
             </div>
-            <button
-              type="button"
-              className="btn-pill-dark"
-              style={{ fontSize: 13, padding: '8px 18px' }}
-              onClick={handleDownloadPdfOrPrint}
-            >
-              <Download size={14} /> {"Print / Save as PDF (A4)"}
-            </button>
           </div>
           )}
 
