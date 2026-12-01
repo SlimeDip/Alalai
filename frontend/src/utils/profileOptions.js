@@ -9,13 +9,6 @@ export const CIVIL_STATUS_OPTIONS = [
 
 export const SEX_OPTIONS = ['Female', 'Male', 'Intersex', 'Prefer not to say'];
 
-export const BENEFICIARY_CATEGORY_OPTIONS = [
-  'Disaster-affected household',
-  'Farmer',
-  'Fisherfolk',
-  'Livelihood worker / microenterprise'
-];
-
 export const OCCUPATION_SUGGESTIONS = [
   'Farmer',
   'Fisherfolk',

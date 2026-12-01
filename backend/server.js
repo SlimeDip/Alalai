@@ -15,7 +15,6 @@ import {
   apiLimiter, requireSafeContentType, sanitizeRequestBody, securityHeaders
 } from './middleware/security.js';
 
-// Initialize SQLite database and import only verified subsidies if configured
 initDatabase();
 
 const app = express();
@@ -33,7 +32,6 @@ if (process.env.TRUST_PROXY) {
 }
 app.disable('x-powered-by');
 
-// Middleware
 app.use(securityHeaders);
 app.use(cors({
   origin: (origin, callback) => callback(null, !origin || origin === frontendOrigin),
@@ -45,7 +43,6 @@ app.use(requireSafeContentType);
 app.use(express.json({ limit: '100kb' }));
 app.use(sanitizeRequestBody);
 
-// API Routes
 app.use('/api/auth', authRouter);
 app.use('/api/assessments', assessmentsRouter);
 app.use('/api/subsidies', subsidiesRouter);
@@ -62,7 +59,6 @@ app.use((error, req, res, next) => {
   next(error);
 });
 
-// Health check endpoint
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
@@ -85,7 +81,6 @@ if (process.env.NODE_ENV === 'production') {
   });
 }
 
-// Return upload and other middleware errors as JSON for the frontend.
 app.use((error, req, res, next) => {
   if (error instanceof multer.MulterError) {
     return res.status(400).json({ success: false, error: 'File upload failed: ' + error.message });
@@ -97,7 +92,6 @@ app.use((error, req, res, next) => {
   next();
 });
 
-// Start listening
 export const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`Disaster Relief Backend running on http://localhost:${PORT}`);
   console.log(`AI Module Status: ${isGeminiConfigured() ? 'Gemini client configured (connection not verified)' : 'Gemini API key is not configured'}`);

@@ -1,4 +1,3 @@
-import React from 'react';
 import wordmark from '../assets/alalai-logo.png';
 import wordmarkDark from '../assets/alalai-logo-dark.png';
 import icon from '../assets/alalai-icon.png';

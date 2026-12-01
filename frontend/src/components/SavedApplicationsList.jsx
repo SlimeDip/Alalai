@@ -1,5 +1,5 @@
 import { normalizeRecoverySeverity } from '../utils/recoveryCaseWorkspace';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Trash2,

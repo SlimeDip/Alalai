@@ -1,5 +1,5 @@
 import { stripPlanningEstimate } from '../utils/textClean';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Layers, ArrowRight, Search, SlidersHorizontal, X, ExternalLink, CheckCircle2, ListChecks } from 'lucide-react';
 import { getCatalogProgramPresentation, getVisiblePrograms } from '../utils/subsidyPresentation';
 

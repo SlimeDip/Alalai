@@ -1,9 +1,7 @@
 import { formatCategoryLabel, stripPlanningEstimate } from '../utils/textClean';
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
-  MapPin,
   User,
   Calendar,
   ArrowRight,
@@ -21,7 +19,7 @@ import {
   Sun,
   CloudFog,
   ImagePlus,
-  X,
+  X
 } from 'lucide-react';
 import { runDamageAssessment } from '../utils/assessmentApi';
 import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
@@ -303,7 +301,6 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
 
   return (
     <div>
-      {/* DYNAMIC TRANSLATED POPUP MODAL */}
       {errorMsg && (
         <div className="modal-overlay" onClick={() => setErrorMsg('')}>
           <div className="modal-card notice-modal" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>

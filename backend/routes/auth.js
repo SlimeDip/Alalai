@@ -5,7 +5,7 @@ import rateLimit from 'express-rate-limit';
 import db from '../database.js';
 
 const loginLimiter = rateLimit({
-  windowMs: 60 * 1000, // 1 minute
+  windowMs: 60 * 1000,
   max: 5,
   message: { success: false, error: 'Too many login attempts. Please try again after 1 minute.' },
   standardHeaders: true,
@@ -13,7 +13,7 @@ const loginLimiter = rateLimit({
 });
 
 const registerLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hour
+  windowMs: 60 * 60 * 1000,
   max: 10,
   message: { success: false, error: 'Too many registration attempts. Please try again later.' },
   standardHeaders: true,

@@ -10,7 +10,6 @@ import {
   deletePrivateDocument,
   DocumentCleanupPendingError,
   DocumentFileMissingError,
-  recoverDocumentOperations,
   saveUploadedDocument
 } from '../services/documentLifecycle.js';
 import { createPrivateDocumentStorage } from '../services/privateDocuments.js';

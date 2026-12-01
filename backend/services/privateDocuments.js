@@ -18,99 +18,6 @@ export const privateDocumentRoot = path.resolve(
     )
 );
 
-const allowedTypes = new Map([
-  ['.jpg', { mediaType: 'image/jpeg', extension: '.jpg' }],
-  ['.jpeg', { mediaType: 'image/jpeg', extension: '.jpg' }],
-  ['.png', { mediaType: 'image/png', extension: '.png' }],
-  ['.webp', { mediaType: 'image/webp', extension: '.webp' }],
-  ['.pdf', { mediaType: 'application/pdf', extension: '.pdf' }]
-]);
-
-function validPng(buffer) {
-  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  if (buffer.length < 45 || !buffer.subarray(0, 8).equals(signature)) return false;
-  let offset = 8;
-  let hasHeader = false;
-  let hasImageData = false;
-  let hasEnd = false;
-  while (offset + 12 <= buffer.length) {
-    const length = buffer.readUInt32BE(offset);
-    if (length > buffer.length - offset - 12) return false;
-    const type = buffer.toString('ascii', offset + 4, offset + 8);
-    if (!hasHeader) {
-      if (type !== 'IHDR' || length !== 13) return false;
-      const width = buffer.readUInt32BE(offset + 8);
-      const height = buffer.readUInt32BE(offset + 12);
-      if (!width || !height || width > 8000 || height > 8000 || width * height > 16000000) return false;
-      hasHeader = true;
-    }
-    if (type === 'IDAT') hasImageData = true;
-    offset += length + 12;
-    if (type === 'IEND') {
-      hasEnd = length === 0;
-      break;
-    }
-  }
-  return hasHeader && hasImageData && hasEnd && offset === buffer.length;
-}
-
-function validWebp(buffer) {
-  if (
-    buffer.length < 20
-    || buffer.toString('ascii', 0, 4) !== 'RIFF'
-    || buffer.toString('ascii', 8, 12) !== 'WEBP'
-    || buffer.readUInt32LE(4) !== buffer.length - 8
-  ) return false;
-  const chunkSize = buffer.readUInt32LE(16);
-  const chunkType = buffer.toString('ascii', 12, 16);
-  const minimumChunkSize = chunkType === 'VP8 ' || chunkType === 'VP8X'
-    ? 10
-    : chunkType === 'VP8L' ? 5 : Number.POSITIVE_INFINITY;
-  if (chunkType === 'VP8 ' && buffer.toString('hex', 23, 26) !== '9d012a') return false;
-  if (chunkType === 'VP8L' && buffer[20] !== 0x2f) return false;
-  return chunkSize >= minimumChunkSize
-    && chunkSize <= buffer.length - 20
-    && 20 + chunkSize + (chunkSize % 2) === buffer.length;
-}
-
-export function inspectUploadedDocument(file) {
-  const originalName = String(file.originalname || '').replace(/\\/g, '/').split('/').pop();
-  const safeOriginalName = (originalName || 'document')
-    .replace(/[\u0000-\u001f\u007f]/g, '_')
-    .trim()
-    .slice(0, 255) || 'document';
-  const extension = path.extname(safeOriginalName).toLowerCase();
-  const expected = allowedTypes.get(extension);
-  if (!expected) return { error: 'Supported file types are JPG, PNG, WebP, and PDF.' };
-
-  const { buffer } = file;
-  const isJpeg = buffer.length >= 4
-    && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff
-    && buffer[buffer.length - 2] === 0xff && buffer[buffer.length - 1] === 0xd9;
-  const isPng = validPng(buffer);
-  const isWebp = validWebp(buffer);
-  const isPdf = buffer.length >= 10
-    && buffer.toString('ascii', 0, 5) === '%PDF-'
-    && buffer.toString('ascii', Math.max(0, buffer.length - 1024)).includes('%%EOF');
-  const actualType = isJpeg
-    ? 'image/jpeg'
-    : isPng
-      ? 'image/png'
-      : isWebp
-        ? 'image/webp'
-        : isPdf ? 'application/pdf' : null;
-  if (!actualType || actualType !== expected.mediaType) {
-    return { error: 'The file content does not match its supported extension.' };
-  }
-  return {
-    value: {
-      originalFilename: safeOriginalName,
-      mediaType: expected.mediaType,
-      extension: expected.extension
-    }
-  };
-}
-
 function storageError(message, code) {
   const error = new Error(message);
   error.code = code;
@@ -397,7 +304,3 @@ export function createPrivateDocumentStorage({
 
 export const privateDocumentStorage = createPrivateDocumentStorage();
 export const documentPath = (storedName) => privateDocumentStorage.documentPath(storedName);
-export const ensurePrivateDocumentDirectory = () => privateDocumentStorage.ensureDirectory();
-export const writePrivateDocument = (storedName, buffer, onCreated) => (
-  privateDocumentStorage.write(storedName, buffer, onCreated)
-);

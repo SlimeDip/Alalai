@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { LocateFixed, Loader2, MapPin } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { LocateFixed, Loader2 } from 'lucide-react';
 
 const PSGC_BASE = 'https://psgc.cloud/api';
 
@@ -20,12 +20,10 @@ export default function LocationFields({
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState('');
 
-  // Reference lists from PSGC
   const [provinces, setProvinces] = useState([]);
   const [cities, setCities] = useState([]);
   const [barangays, setBarangays] = useState([]);
 
-  // Selected PSGC codes for cascading filtering
   const [selectedProvinceCode, setSelectedProvinceCode] = useState('');
   const [selectedCityCode, setSelectedCityCode] = useState('');
 
@@ -33,7 +31,6 @@ export default function LocationFields({
   const [activeDropdown, setActiveDropdown] = useState(null);
   const wrapperRef = useRef(null);
 
-  // Close suggestion dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
@@ -44,7 +41,6 @@ export default function LocationFields({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // 1. Load all Philippine provinces once
   useEffect(() => {
     let active = true;
     async function loadProvinces() {
@@ -67,7 +63,6 @@ export default function LocationFields({
     return () => { active = false; };
   }, []);
 
-  // Match province code if form already has a pre-filled province name
   useEffect(() => {
     if (!values.province || !provinces.length) return;
     const match = provinces.find(
@@ -78,7 +73,6 @@ export default function LocationFields({
     }
   }, [values.province, provinces]);
 
-  // 2. Load Cities/Municipalities when province changes
   useEffect(() => {
     if (!selectedProvinceCode) {
       setCities([]);
@@ -106,7 +100,6 @@ export default function LocationFields({
     return () => { active = false; };
   }, [selectedProvinceCode]);
 
-  // Match city code if form already has a pre-filled city name
   useEffect(() => {
     if (!values.cityMunicipality || !cities.length) return;
     const match = cities.find(
@@ -117,7 +110,6 @@ export default function LocationFields({
     }
   }, [values.cityMunicipality, cities]);
 
-  // 3. Load Barangays when city changes
   useEffect(() => {
     if (!selectedCityCode) {
       setBarangays([]);
@@ -142,7 +134,6 @@ export default function LocationFields({
     return () => { active = false; };
   }, [selectedCityCode]);
 
-  // FEATURE 1: Auto-fill from Current GPS Location
   const handleDetectLocation = () => {
     if (!navigator.geolocation) {
       setGeoError('Geolocation is not supported by your browser.');
@@ -197,7 +188,6 @@ export default function LocationFields({
     );
   };
 
-  // Filter helper for type-ahead suggestions
   const filterMatches = (list, query) => {
     const q = (query || '').trim().toLowerCase();
     if (!q) return list.slice(0, 8);
@@ -212,7 +202,6 @@ export default function LocationFields({
 
   return (
     <div ref={wrapperRef}>
-      {/* Auto-fill Current Location Trigger */}
       <div className="location-toolbar">
         <button
           type="button"
@@ -231,7 +220,6 @@ export default function LocationFields({
       </div>
 
       <div className={layout === 'grid' ? 'form-grid' : ''}>
-        {/* PROVINCE */}
         <div className="form-group" style={{ position: 'relative' }}>
           <label className="form-label">Province {required && '*'}</label>
           <input
@@ -271,7 +259,6 @@ export default function LocationFields({
           )}
         </div>
 
-        {/* CITY / MUNICIPALITY */}
         <div className="form-group" style={{ position: 'relative' }}>
           <label className="form-label">City / Municipality {required && '*'}</label>
           <input
@@ -308,7 +295,6 @@ export default function LocationFields({
           )}
         </div>
 
-        {/* BARANGAY */}
         <div className="form-group" style={{ position: 'relative' }}>
           <label className="form-label">Barangay {required && '*'}</label>
           <input
@@ -342,7 +328,6 @@ export default function LocationFields({
           )}
         </div>
 
-        {/* PUROK / STREET */}
         {includeStreet && (
           <div className="form-group">
             <label className="form-label" htmlFor="purok-street">Purok / Street</label>

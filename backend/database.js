@@ -15,7 +15,6 @@ const dbPath = process.env.DISASTER_RELIEF_DB_PATH
   : path.join(__dirname, 'disaster_relief.db');
 const db = new Database(dbPath);
 
-// Enable foreign keys and WAL mode for better concurrency
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
@@ -119,7 +118,6 @@ function migrateLegacyAssessments() {
   }
 }
 
-// Initialize database schema
 export function initDatabase() {
   migrateColumnNames();
 

@@ -225,7 +225,6 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
         householdSize: Number(householdSize) || 1,
         image: req.file
       });
-    // Generate unique ID
     const assessmentId = 'CASE-' + crypto.randomUUID();
     const damageCategories = assessmentResult.damage_categories || [];
     const lossCategories = damageCategories.length ? damageCategories : ['general'];
@@ -397,7 +396,6 @@ router.get('/', requireAuthenticatedUser, (req, res) => {
   }
 });
 
-// Get single assessment
 router.get('/:id', requireAuthenticatedUser, (req, res) => {
   try {
     const row = db.prepare(`

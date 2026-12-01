@@ -92,7 +92,6 @@ export function autoEstimateRange(items) {
 export const MANUAL_MAX_CUSTOM_AMOUNT = 10_000_000;
 export const MANUAL_MAX_NOTE_LENGTH = 300;
 
-// Ranges mirror the choices offered in the form.
 export const MANUAL_COST_TIERS = Object.freeze({
   under15: { label: 'Under ₱15,000', min: 1000, max: 15000, score: 6 },
   '15to40': { label: '₱15,000 to ₱40,000', min: 15000, max: 40000, score: 14 },

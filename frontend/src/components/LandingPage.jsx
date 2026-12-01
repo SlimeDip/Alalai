@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown, HelpCircle, ClipboardList, HandCoins, Printer } from 'lucide-react';
 
 export default function LandingPage({ onStartAssessment, onOpenLogin }) {

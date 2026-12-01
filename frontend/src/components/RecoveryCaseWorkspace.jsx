@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatCategoryLabel } from '../utils/textClean';
 import {
   ArrowLeft,
@@ -78,32 +78,6 @@ function peso(value) {
 
 function displayCaseValue(value, fallback) {
   return isUnavailableCaseValue(value) ? fallback : value;
-}
-
-function Section({ id, title, count, description, defaultOpen = true, children }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const panelId = `case-section-${id}`;
-  return (
-    <section className="recovery-case-section">
-      <h3 className="recovery-case-section-title">
-        <button
-          type="button"
-          className="recovery-case-section-toggle"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen((current) => !current)}
-        >
-          <span className="recovery-case-section-title-text">{title}</span>
-          {count != null && <span className="recovery-case-section-count">{count}</span>}
-          <ChevronDown size={18} aria-hidden className={open ? 'is-expanded' : ''} />
-        </button>
-      </h3>
-      <div id={panelId} className="recovery-case-section-panel" hidden={!open}>
-        {description && <p className="recovery-case-section-description">{description}</p>}
-        {children}
-      </div>
-    </section>
-  );
 }
 
 function ProgramRow({

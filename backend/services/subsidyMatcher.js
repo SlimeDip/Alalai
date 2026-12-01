@@ -440,10 +440,6 @@ export function evaluateSubsidies(analysis, disasterType, programs) {
     .sort((a, b) => b.match_score - a.match_score || String(a.title ?? '').localeCompare(String(b.title ?? '')));
 }
 
-export function matchSubsidies(analysis, disasterType, programs) {
-  return evaluateSubsidies(analysis, disasterType, programs)
-    .filter((program) => program.eligibility_outcome !== 'not_eligible');
-}
 
 export function attachSubsidyEligibility(analysis, disasterType, programs) {
   const eligibilityResults = evaluateSubsidies(analysis, disasterType, programs);

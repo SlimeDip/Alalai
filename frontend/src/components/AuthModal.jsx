@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { User, Phone, MapPin, X, ArrowRight, UserCheck, Mail, Lock, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { User, Phone, MapPin, X, ArrowRight, Mail, Lock, Users } from 'lucide-react';
 import LocationFields from './LocationFields';
 import {
   CIVIL_STATUS_OPTIONS,

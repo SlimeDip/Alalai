@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   FileText,
@@ -12,18 +12,11 @@ import { fetchAccountApplications } from '../utils/applicationStorage';
 import { fetchAidLedger } from '../utils/aidApi';
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
 import {
-  getRecoveryDashboardNextActions,
   getRecoveryDashboardView,
   summarizeRecoveryDashboard
 } from '../utils/recoveryDashboard';
 import { getCaseTitle } from '../utils/caseNames';
 import { getCaseLocation } from '../utils/recoveryCaseWorkspace';
-
-const ACTION_LABELS = {
-  'start-case': 'Start a new recovery case',
-  'prepare-application': 'Prepare an application',
-  'review-application': 'Review saved application'
-};
 
 function dateLabel(value) {
   if (!value) return '';

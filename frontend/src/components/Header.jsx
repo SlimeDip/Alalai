@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import BrandLogo from './BrandLogo';
 import { Menu, X, LogOut, LogIn, User, Moon, Sun, ChevronDown } from 'lucide-react';
 

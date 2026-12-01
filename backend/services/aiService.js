@@ -1,14 +1,3 @@
-/**
- * AI Service Module & Template
- * 
- * Provides disaster damage analysis, severity classification, damage categorization,
- * cost estimation (in Philippine Pesos), and subsidy matching.
- * 
- * Integration:
- * - Uses the official Google Gen AI SDK (@google/genai) when GEMINI_API_KEY is configured.
- * - Fails explicitly when the external AI service is not configured or unavailable.
- */
-
 import { GoogleGenAI } from '@google/genai';
 import { attachSubsidyEligibility } from './subsidyMatcher.js';
 import { getSubsidyCatalog } from './subsidyCatalog.js';
@@ -66,8 +55,6 @@ export function validateGeminiAnalysisResult(result) {
 }
 
 /**
- * Main Analysis Function
- * 
  * @param {Object} params
  * @param {string} params.disasterType - e.g. "Typhoon", "Flash Flood", "Earthquake", "Fire"
  * @param {string} params.damageDescription - User's narrative of the damages
@@ -82,7 +69,6 @@ export async function analyzeDisasterDamage({
   householdSize = 1,
   image = null
 }) {
-  // If Gemini API key is configured, use Gemini model
   const geminiClient = getGeminiClient();
   if (geminiClient) {
     try {
@@ -112,10 +98,6 @@ export async function analyzeDisasterDamage({
   throw unavailable;
 }
 
-/**
- * Gemini API Analysis Implementation
- * (Template for Google Gen AI integration)
- */
 async function analyzeWithGemini({ disasterType, damageDescription, location, householdSize, image }) {
   const prompt = `
 You are an expert disaster risk reduction, damage assessment, and social welfare specialist working with the Philippine National Disaster Risk Reduction and Management Council (NDRRMC) and the Department of Social Welfare and Development (DSWD).
@@ -161,7 +143,6 @@ Analyze the report thoroughly and return STRICTLY a valid JSON object matching t
 DO NOT include markdown fences, code blocks, or extraneous text. Return ONLY the raw JSON string.
 `;
 
-  // Gemini's currently supported, responsive fast multimodal model.
   const contents = image
     ? [{
         role: 'user',
@@ -228,9 +209,6 @@ DO NOT include markdown fences, code blocks, or extraneous text. Return ONLY the
   throw lastError || new Error('Gemini returned no response.');
 }
 
-/**
- * Match subsidies from the SQLite database based on analyzed damage characteristics
- */
 function attachDatabaseSubsidies(analysis, disasterType) {
   const allSubsidies = getSubsidyCatalog();
 

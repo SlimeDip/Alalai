@@ -1,18 +1,12 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
-  Printer,
   Save,
   CheckCircle2,
   FileText,
   Edit3,
   Eye,
   Download,
-  Check,
-  ArrowLeft,
-  User,
-  MapPin,
-  Calendar,
-  AlertTriangle
+  ArrowLeft
 } from 'lucide-react';
 import {
   saveBrowserApplication,
@@ -253,7 +247,6 @@ export default function OfficialApplicationView({
 
   return (
     <div>
-      {/* SCREEN ACTION TOOLBAR */}
       <div className="flow-card no-print" style={{ marginBottom: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div>
@@ -316,7 +309,6 @@ export default function OfficialApplicationView({
         )}
       </div>
 
-      {/* VIEW 1: CLEAN RESPONSIVE FORM EDITOR */}
       {activeView === 'editor' && (
         <div className="application-editor no-print">
           <section className="app-section">
@@ -759,7 +751,6 @@ export default function OfficialApplicationView({
 
           <div className="official-form-wrapper">
             <div className="official-form-container">
-              {/* Header */}
               <div className="official-header">
                 <div className="official-republic">DISASTER RELIEF INTAKE SLIP</div>
                 <div className="official-dept" style={{ fontSize: '9pt', fontWeight: 600 }}>
@@ -780,7 +771,6 @@ export default function OfficialApplicationView({
                 </div>
               </div>
 
-              {/* SECTION 1 */}
               <div className="official-section-title">
                 I. IMPORMASYON NG APLIKANTE AT TIRAHAN (APPLICANT INFORMATION)
               </div>
@@ -831,7 +821,6 @@ export default function OfficialApplicationView({
                 </tbody>
               </table>
 
-              {/* SECTION 2 */}
               <div className="official-section-title">
                 II. PAGTATAYA NG PINSALA AT KALAMIDAD (DISASTER & DAMAGE PROFILE)
               </div>
@@ -884,7 +873,6 @@ export default function OfficialApplicationView({
                 </tbody>
               </table>
 
-              {/* SECTION 3 */}
               <div className="official-section-title">
                 III. ASAWA AT MGA ANAK (SPOUSE AND CHILDREN)
               </div>
@@ -905,7 +893,6 @@ export default function OfficialApplicationView({
                 </tbody>
               </table>
 
-              {/* SECTION 4 */}
               <div className="official-section-title">
                 IV. MGA KALAKIP NA DOKUMENTO (ATTACHMENT CHECKLIST)
               </div>
@@ -919,7 +906,6 @@ export default function OfficialApplicationView({
                 {"Bring valid copies of the required documents and confirm the latest checklist with the receiving office. Alalai does not verify or store attachments through this printout."}
               </p>
 
-              {/* SECTION 5 */}
               <div className="official-attestation-box">
                 <strong>SINUMPAANG SALAYSAY (SWORN ATTESTATION):</strong><br />
                 {formData.sworn_attestation
@@ -927,7 +913,6 @@ export default function OfficialApplicationView({
                   : "Attestation not confirmed. This is a draft and is not ready to be submitted."}
               </div>
 
-              {/* SIGNATURES BLOCK */}
               <div className="official-signature-block">
                 <div className="sig-box">
                   <div className="sig-line"></div>

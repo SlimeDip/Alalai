@@ -17,10 +17,6 @@ function validateLockFile(lockPath) {
   }
 }
 
-export function lifecycleLockDatabasePath(root) {
-  return path.join(path.resolve(root), lockDatabaseName);
-}
-
 export function ensureLifecycleLockDatabase(root) {
   const { realpath } = validatePrivateStorageRoot(root);
   validatePrivateStoragePermissions(realpath);

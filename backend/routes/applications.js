@@ -263,14 +263,12 @@ function validateApplicationPayload(body, { existing = null, userId } = {}) {
   };
 }
 
-// Helper to generate official Philippine Disaster Intake Reference Number
 function generateReferenceNumber() {
   const year = new Date().getFullYear();
   const randomHex = crypto.randomBytes(6).toString('hex').toUpperCase();
   return `NDRRMC-PH-${year}-${randomHex}`;
 }
 
-// Create new application
 router.post('/', (req, res) => {
   try {
     const validated = validateApplicationPayload(req.body, { userId: req.user.user_id });
@@ -337,7 +335,6 @@ router.post('/', (req, res) => {
   }
 });
 
-// Update editable application fields
 router.put('/:id', (req, res) => {
   try {
     const { id } = req.params;
@@ -434,7 +431,6 @@ router.put('/:id', (req, res) => {
   }
 });
 
-// Get all applications
 router.get('/', (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1);
@@ -478,7 +474,6 @@ router.get('/', (req, res) => {
   }
 });
 
-// Get single application
 router.get('/:id', (req, res) => {
   try {
     const row = db.prepare(`
@@ -545,7 +540,6 @@ router.patch('/:id/name', (req, res) => {
   }
 });
 
-// Delete application
 router.delete('/:id', (req, res) => {
   try {
     const result = db.prepare(`
