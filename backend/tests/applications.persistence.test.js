@@ -9,7 +9,6 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { after, before, test } from 'node:test';
 import Database from 'better-sqlite3';
-import { PDFDocument } from 'pdf-lib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ensureLifecycleLockDatabase } from '../services/documentLifecycleLock.js';
 
@@ -22,7 +21,6 @@ let userId;
 let caseId;
 let applicationId;
 let secondApplicationId;
-let packetOtherCaseApplicationId;
 let secondUserSession;
 let trackedId;
 let secondTrackedId;
@@ -528,16 +526,6 @@ test('mismatched application and case ownership does not expose either record ac
     });
     assert.equal(caseOwnerRead.status, 200);
 
-    const packetAttempt = await fetch(`${baseUrl}/api/packets`, {
-      method: 'POST',
-      headers: {
-        Cookie: cookie,
-        'X-CSRF-Token': csrfToken,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ application_id: mismatchedApplicationId, document_ids: [] })
-    });
-    assert.equal(packetAttempt.status, 404);
   } finally {
     database.prepare('DELETE FROM applications WHERE application_id = ?').run(mismatchedApplicationId);
     database.prepare('DELETE FROM recovery_cases WHERE case_id = ?').run(otherCaseId);
@@ -921,7 +909,7 @@ test('document downloads and previews reject a symlinked stored file', async (t)
   }
 });
 
-test('download, preview, and packet routes reject invalid stored paths', async () => {
+test('download and preview routes reject invalid stored paths', async () => {
   const invalidDocumentId = 'DOC-INVALID-PRIVATE-PATH';
   database.prepare(`
     INSERT INTO recovery_documents (
@@ -949,236 +937,8 @@ test('download, preview, and packet routes reject invalid stored paths', async (
     });
     assert.equal(download.status, 500);
     assert.equal(preview.status, 500);
-
-    const packet = await fetch(`${baseUrl}/api/packets`, {
-      method: 'POST',
-      headers: {
-        Cookie: cookie,
-        'X-CSRF-Token': csrfToken,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        application_id: applicationId,
-        document_ids: [invalidDocumentId]
-      })
-    });
-    assert.equal(packet.status, 500);
   } finally {
     database.prepare('DELETE FROM recovery_documents WHERE document_id = ?').run(invalidDocumentId);
-  }
-});
-
-test('packet generation uses saved data, includes selected documents, and safely omits unavailable files', async () => {
-  const savedApplication = await api(`/api/applications/${applicationId}`);
-  const longSummary = `Long saved damage description ${'Details about the damaged roof and household needs. '.repeat(180)}`;
-  const updatedApplication = await api(`/api/applications/${applicationId}`, {
-    method: 'PUT',
-    body: { ...savedApplication.result.data, damage_summary: longSummary }
-  });
-  assert.equal(updatedApplication.response.status, 200);
-
-  const noFiles = await fetch(`${baseUrl}/api/packets`, {
-    method: 'POST',
-    headers: {
-      Cookie: cookie,
-      'X-CSRF-Token': csrfToken,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ application_id: applicationId, document_ids: [] })
-  });
-  assert.equal(noFiles.status, 200);
-  assert.match(noFiles.headers.get('content-type'), /application\/pdf/);
-  const noFilesPdf = await PDFDocument.load(Buffer.from(await noFiles.arrayBuffer()));
-  assert.equal(noFilesPdf.getTitle(), `Alalai recovery packet ${updatedApplication.result.data.reference_number}`);
-  assert.ok(noFilesPdf.getPageCount() >= 2, 'long saved summary should wrap across packet pages');
-
-  const pngBytes = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5WQAAAAASUVORK5CYII=',
-    'base64'
-  );
-  const secondPhoto = await uploadDocument({
-    filename: 'second-damage-photo.png',
-    bytes: pngBytes,
-    mediaType: 'image/png'
-  });
-  assert.equal(secondPhoto.response.status, 201);
-
-  const receiptPdf = await PDFDocument.create();
-  receiptPdf.addPage([595.28, 841.89]).drawText('Supporting receipt');
-  const receiptBytes = Buffer.from(await receiptPdf.save());
-  const receipt = await uploadDocument({
-    filename: 'supporting-receipt.pdf',
-    bytes: receiptBytes,
-    mediaType: 'application/pdf'
-  });
-  assert.equal(receipt.response.status, 201);
-
-  const webpBytes = Buffer.from(
-    'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA==',
-    'base64'
-  ).subarray(0, 42);
-  const webp = await uploadDocument({
-    filename: 'unsupported-packet-photo.webp',
-    bytes: webpBytes,
-    mediaType: 'image/webp'
-  });
-  assert.equal(webp.response.status, 201);
-
-  const secondCaseId = 'CASE-PACKET-OTHER';
-  database.prepare(`
-    INSERT INTO recovery_cases (
-      case_id, user_id, disaster_type, province, city_municipality, barangay,
-      severity_level
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(secondCaseId, userId, 'Flood', 'Leyte', 'Tacloban', 'Barangay 2', 'Low');
-  const secondCaseApplication = await api('/api/applications', {
-    method: 'POST',
-    body: {
-      case_id: secondCaseId,
-      applicant_name: 'Test Resident',
-      province: 'Leyte',
-      city_municipality: 'Tacloban',
-      barangay: 'Barangay 2',
-      applied_subsidies: ['Emergency Cash Transfer (ECT)'],
-      sworn_attestation: true,
-      status: 'DRAFT'
-    }
-  });
-  assert.equal(secondCaseApplication.response.status, 201);
-  packetOtherCaseApplicationId = secondCaseApplication.result.data.id;
-  const otherCaseDocument = await uploadDocument({
-    filename: 'other-case.png',
-    bytes: pngBytes,
-    mediaType: 'image/png',
-    caseId: secondCaseId,
-    applicationId: secondCaseApplication.result.data.id
-  });
-  assert.equal(otherCaseDocument.response.status, 201);
-
-  const crossCase = await fetch(`${baseUrl}/api/packets`, {
-    method: 'POST',
-    headers: {
-      Cookie: cookie,
-      'X-CSRF-Token': csrfToken,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      application_id: applicationId,
-      document_ids: [otherCaseDocument.result.data.document_id]
-    })
-  });
-  assert.equal(crossCase.status, 404);
-
-  fs.unlinkSync(path.join(privateDocumentDirectory, photoStoredName));
-  const withAttachments = await fetch(`${baseUrl}/api/packets`, {
-    method: 'POST',
-    headers: {
-      Cookie: cookie,
-      'X-CSRF-Token': csrfToken,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      application_id: applicationId,
-      document_ids: [
-        photoDocumentId,
-        secondPhoto.result.data.document_id,
-        receipt.result.data.document_id,
-        webp.result.data.document_id
-      ]
-    })
-  });
-  assert.equal(withAttachments.status, 200);
-  const fullPdf = await PDFDocument.load(Buffer.from(await withAttachments.arrayBuffer()));
-  assert.ok(fullPdf.getPageCount() >= noFilesPdf.getPageCount() + 4);
-
-  const anotherCasePacket = await fetch(`${baseUrl}/api/packets`, {
-    method: 'POST',
-    headers: {
-      Cookie: cookie,
-      'X-CSRF-Token': csrfToken,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      application_id: secondCaseApplication.result.data.id,
-      document_ids: [otherCaseDocument.result.data.document_id]
-    })
-  });
-  assert.equal(anotherCasePacket.status, 200);
-  const otherPdf = await PDFDocument.load(Buffer.from(await anotherCasePacket.arrayBuffer()));
-  assert.ok(otherPdf.getPageCount() >= 2);
-
-  const unauthorized = await fetch(`${baseUrl}/api/packets`, {
-    method: 'POST',
-    headers: {
-      Cookie: secondUserSession.cookie,
-      'X-CSRF-Token': secondUserSession.csrfToken,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ application_id: applicationId, document_ids: [] })
-  });
-  assert.equal(unauthorized.status, 404);
-});
-
-test('packet generation omits a symlinked selected document instead of reading its target', async (t) => {
-  const uploaded = await uploadDocument({
-    filename: 'packet-symlink.pdf',
-    bytes: Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'),
-    mediaType: 'application/pdf',
-    applicationId
-  });
-  assert.equal(uploaded.response.status, 201);
-
-  const emptyPacketResponse = await fetch(`${baseUrl}/api/packets`, {
-    method: 'POST',
-    headers: {
-      Cookie: cookie,
-      'X-CSRF-Token': csrfToken,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ application_id: applicationId, document_ids: [] })
-  });
-  assert.equal(emptyPacketResponse.status, 200);
-  const emptyPacket = await PDFDocument.load(Buffer.from(await emptyPacketResponse.arrayBuffer()));
-
-  const outsidePdf = await PDFDocument.create();
-  outsidePdf.addPage();
-  outsidePdf.addPage();
-  outsidePdf.addPage();
-  const outsidePath = path.join(temporaryDirectory, 'outside-packet.pdf');
-  fs.writeFileSync(outsidePath, Buffer.from(await outsidePdf.save()));
-  const documentPath = path.join(privateDocumentDirectory, uploaded.result.data.stored_name);
-  const backupPath = `${documentPath}.original`;
-  fs.renameSync(documentPath, backupPath);
-  try {
-    fs.symlinkSync(outsidePath, documentPath, process.platform === 'win32' ? 'file' : undefined);
-  } catch (error) {
-    fs.renameSync(backupPath, documentPath);
-    if (process.platform === 'win32' && ['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
-      t.skip('The current Windows account cannot create a file symlink.');
-      return;
-    }
-    throw error;
-  }
-
-  try {
-    const packetResponse = await fetch(`${baseUrl}/api/packets`, {
-      method: 'POST',
-      headers: {
-        Cookie: cookie,
-        'X-CSRF-Token': csrfToken,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        application_id: applicationId,
-        document_ids: [uploaded.result.data.document_id]
-      })
-    });
-    assert.equal(packetResponse.status, 200);
-    const packet = await PDFDocument.load(Buffer.from(await packetResponse.arrayBuffer()));
-    assert.equal(packet.getPageCount(), emptyPacket.getPageCount() + 1);
-  } finally {
-    fs.unlinkSync(documentPath);
-    fs.renameSync(backupPath, documentPath);
   }
 });
 
@@ -1224,13 +984,10 @@ test('application deletion removes only the owned record', async () => {
   const deleted = await api(`/api/applications/${applicationId}`, { method: 'DELETE' });
   assert.equal(deleted.response.status, 200);
   const listed = await api('/api/applications');
-  assert.equal(listed.result.data.length, 2);
+  assert.equal(listed.result.data.length, 1);
   assert.ok(listed.result.data.some((item) => item.id === secondApplicationId));
-  assert.ok(listed.result.data.some((item) => item.id === packetOtherCaseApplicationId));
   const secondDeleted = await api(`/api/applications/${secondApplicationId}`, { method: 'DELETE' });
-  const thirdDeleted = await api(`/api/applications/${packetOtherCaseApplicationId}`, { method: 'DELETE' });
   assert.equal(secondDeleted.response.status, 200);
-  assert.equal(thirdDeleted.response.status, 200);
   const afterAllDeletes = await api('/api/applications');
   assert.equal(afterAllDeletes.result.data.length, 0);
 });

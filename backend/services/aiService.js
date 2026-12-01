@@ -178,7 +178,7 @@ DO NOT include markdown fences, code blocks, or extraneous text. Return ONLY the
     : prompt;
 
   let lastError;
-  const configuredModel = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const configuredModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const models = [...new Set([configuredModel, 'gemini-3.1-flash-lite'])];
   for (const model of models) {
     for (let attempt = 1; attempt <= 3; attempt += 1) {

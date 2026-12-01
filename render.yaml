@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: alalai
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm ci --prefix backend && npm ci --prefix frontend && npm run build:frontend
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DISASTER_RELIEF_DB_PATH
+        value: /var/data/disaster_relief.db
+      - key: TRUST_PROXY
+        value: "1"
+      - key: GEMINI_API_KEY
+        sync: false
+    disk:
+      name: alalai-data
+      mountPath: /var/data
+      sizeGB: 1
