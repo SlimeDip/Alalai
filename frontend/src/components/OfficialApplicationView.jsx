@@ -321,7 +321,7 @@ export default function OfficialApplicationView({
             <button type="button" className="btn btn-secondary btn-sm" onClick={onBack}>
               <ArrowLeft size={14} /> {backLabel || "Back to assessment"}
             </button>
-            <div className="segmented">
+            <div className="segmented application-view-toggle">
               <button
                 type="button"
                 className={`btn btn-sm ${activeView === 'editor' ? 'btn-primary' : 'btn-secondary'}`}

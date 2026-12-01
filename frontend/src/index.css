@@ -2351,6 +2351,22 @@ html.dark .form-textarea:focus { border-color: #7692ff; }
 
 html.dark .btn-secondary { background-color: #303030; border-color: #525252; color: #f8fafc; }
 html.dark .btn-secondary:hover { background-color: #3a3a3a; }
+html.dark .application-view-toggle { background-color: #242424; }
+html.dark .application-view-toggle .btn-primary {
+  background-color: #40506f;
+  border-color: #66789b;
+  color: #ffffff;
+}
+html.dark .application-view-toggle .btn-primary:hover { background-color: #4a5d80; }
+html.dark .application-view-toggle .btn-secondary {
+  background-color: transparent;
+  border-color: transparent;
+  color: #a3a3a3;
+}
+html.dark .application-view-toggle .btn-secondary:hover {
+  background-color: #383838;
+  color: #f8fafc;
+}
 
 html.dark .badge-moderate { background: #3a3014; border-color: #6b5a1c; color: #fcd34d; }
 html.dark .badge-severe { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
@@ -2878,6 +2894,18 @@ html.dark .auth-sheet .auth-section { background: #292929; border-color: #404040
 .application-editor .form-input,
 .application-editor .form-select,
 .application-editor .form-textarea { min-height: 44px; padding: 10px 12px; font-size: 15px; }
+.application-editor .form-select {
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 14px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+html.dark .application-editor .form-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
 .application-editor .form-textarea { min-height: 96px; }
 .application-editor .field-help { margin: 0; }
 .application-editor .location-toolbar { margin-bottom: 12px; }
