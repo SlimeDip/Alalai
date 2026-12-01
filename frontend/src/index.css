@@ -1046,15 +1046,27 @@ body {
     margin-left: 18px;
   }
 
-  .auth-form-body {
-    padding-right: 18px;
-    padding-left: 18px;
+  .auth-sheet .auth-form-body {
+    padding: 20px 16px 18px;
   }
 
-  .auth-form-actions {
-    padding-right: 18px;
-    padding-bottom: 16px;
-    padding-left: 18px;
+  .auth-sheet .auth-form-actions {
+    padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .auth-sheet .auth-primary-action {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .auth-sheet .profile-section,
+  .auth-sheet .auth-section {
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+
+  .auth-sheet .auth-field {
+    margin-bottom: 16px;
   }
 
   .name-fields {
