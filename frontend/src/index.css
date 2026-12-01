@@ -72,6 +72,7 @@ html.dark {
   --slate-50: #292929;
   --slate-200: #404040;
   --slate-100: #303030;
+  --border-color: #454545;
   --highlight-pill: #3a3427;
   --highlight-text: #abd2fa;
   --info-bg: #1e293b;
@@ -3568,6 +3569,8 @@ html.dark .upload-drop:hover, html.dark .upload-drop:focus-within { border-color
 }
 .manual-flag input { width: 22px; height: 22px; margin: 0; flex: none; }
 .manual-flag.is-selected { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); }
+html.dark .manual-checklist { color: #e2e2e2; }
+html.dark .manual-item-icon { color: #9aa6d2; }
 .manual-cost-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 12px; }
 .manual-cost-mode button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 8px 10px;
