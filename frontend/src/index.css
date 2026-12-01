@@ -2983,7 +2983,7 @@ html.dark .auth-sheet .auth-section { background: #292929; border-color: #404040
 .report-tags em { font-size: 14px; color: var(--slate-500); }
 .report-section { padding: 20px 28px; border-bottom: 1px solid var(--slate-200); }
 .report-section h3 { margin: 0 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--slate-500); }
-.report-section p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--slate-800); max-width: 75ch; }
+.report-section p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--slate-800); }
 .report-safety summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
 .report-safety summary::-webkit-details-marker { display: none; }
 .report-safety summary h3 { margin: 0; }
