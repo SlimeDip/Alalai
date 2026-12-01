@@ -26,6 +26,9 @@
   --emerald-700: #047857;
   --amber-700: #b45309;
   --rose-700: #be123c;
+  --severity-minor: #facc15;
+  --severity-major: #f97316;
+  --severity-destroyed: #dc2626;
 
   --slate-50: #f9fafb;
   --info-bg: #eff6ff;
@@ -87,6 +90,9 @@ html.dark {
   --emerald-700: #34d399;
   --rose-700: #fb7185;
   --amber-700: #fbbf24;
+  --severity-minor: #eab308;
+  --severity-major: #f97316;
+  --severity-destroyed: #dc2626;
   --btn-bg: #343434;
   --btn-hover: #404040;
   --btn-fg: #f8fafc;
@@ -2988,6 +2994,18 @@ html.dark .application-editor .form-select {
 .aid-ledger-form .form-group, .aid-ledger-filters .form-group { margin: 0; gap: 6px; }
 .aid-ledger-form .form-label, .aid-ledger-filters .form-label { font-size: 13px; font-weight: 700; }
 .aid-ledger-form .form-input, .aid-ledger-form .form-select, .aid-ledger-filters .form-select { min-height: 44px; }
+.aid-ledger-filters .form-select {
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 14px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+html:not(.dark) .aid-ledger-filters .form-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
 .aid-ledger-form-actions { display: flex; justify-content: flex-end; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--slate-100); }
 .aid-ledger-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 14px; margin-bottom: 18px; padding-bottom: 18px; border-bottom: 1px solid var(--slate-100); }
 .aid-ledger-records { display: flex; flex-direction: column; }
@@ -3726,8 +3744,10 @@ html.dark .upload-drop:hover, html.dark .upload-drop:focus-within { border-color
   min-height: 46px; padding: 8px 6px; font: inherit; font-size: 0.92rem; cursor: pointer; color: inherit;
   background: none; border: 1.5px solid var(--border-color, #cbd5e1); border-radius: var(--radius-sm);
 }
-.manual-level.is-active { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
-.manual-level--destroyed.is-active { background: #dc2626; border-color: #dc2626; }
+.manual-level.is-active { color: #fff; font-weight: 600; }
+.manual-level--minor.is-active { background: var(--severity-minor); border-color: var(--severity-minor); color: #422006; }
+.manual-level--major.is-active { background: var(--severity-major); border-color: var(--severity-major); }
+.manual-level--destroyed.is-active { background: var(--severity-destroyed); border-color: var(--severity-destroyed); }
 .manual-level:focus-visible, .manual-cost-mode button:focus-visible, .manual-link-btn:focus-visible {
   outline: 3px solid var(--primary); outline-offset: 2px;
 }
