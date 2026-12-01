@@ -2,6 +2,8 @@ import './loadEnv.js';
 import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { initDatabase } from './database.js';
 import authRouter, { requireAuthenticatedUser } from './routes/auth.js';
 import assessmentsRouter from './routes/assessments.js';
@@ -19,6 +21,10 @@ initDatabase();
 const app = express();
 const PORT = process.env.PORT || 5000;
 const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:3000';
+const frontendDist = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../frontend/dist'
+);
 
 // Behind a reverse proxy, set TRUST_PROXY (e.g. "1") so rate limits see the real client IP.
 if (process.env.TRUST_PROXY) {
@@ -66,10 +72,18 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Root friendly greeting
-app.get('/', (req, res) => {
-  res.send('Philippine Disaster Assistance & Damage Assessment API is running.');
-});
+if (process.env.NODE_ENV === 'production') {
+  app.use(express.static(frontendDist));
+  app.get(/.*/, (req, res, next) => {
+    if (req.path === '/api' || req.path.startsWith('/api/')) return next();
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    return res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+} else {
+  app.get('/', (req, res) => {
+    res.send('Philippine Disaster Assistance & Damage Assessment API is running.');
+  });
+}
 
 // Return upload and other middleware errors as JSON for the frontend.
 app.use((error, req, res, next) => {
@@ -84,7 +98,7 @@ app.use((error, req, res, next) => {
 });
 
 // Start listening
-export const server = app.listen(PORT, () => {
+export const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`Disaster Relief Backend running on http://localhost:${PORT}`);
   console.log(`AI Module Status: ${isGeminiConfigured() ? 'Gemini client configured (connection not verified)' : 'Gemini API key is not configured'}`);
 });

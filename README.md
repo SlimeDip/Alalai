@@ -53,7 +53,7 @@ Always verify current program details with the linked official source.
 
 ### Requirements
 
-- Node.js 20.19+ or 22.12+, and npm
+- Node.js 22.22.0 (pinned in `.node-version`) and npm
 - A modern browser
 - A Gemini API key for AI-assisted assessments
 
@@ -103,6 +103,24 @@ backend status.
 | `npm run build:frontend` | Build the frontend into `frontend/dist` |
 | `npm --prefix backend test` | Run backend tests |
 
+## Deploy on Render
+
+The root [`render.yaml`](render.yaml) is a Render Blueprint for a single Node
+web service. It builds the React app, serves the built frontend and API from
+the same origin, and checks `/api/health`.
+
+1. Push the repository to GitHub.
+2. In Render, choose **New → Blueprint**, connect the repository, and apply the
+   `render.yaml` configuration.
+3. Add your Gemini API key when Render prompts for `GEMINI_API_KEY`.
+4. Wait for the deploy, then open the service's `onrender.com` URL.
+
+The Blueprint uses a paid Starter web service and a 1 GB persistent disk mounted
+at `/var/data`. SQLite is configured at `/var/data/disaster_relief.db` so records
+survive deploys and restarts. Render's free web services use ephemeral storage;
+without a persistent disk, local SQLite data can be lost. Keep a separate backup
+of important production data.
+
 ## Keep the catalog trustworthy
 
 The backend synchronizes seed-managed catalog entries from
@@ -118,8 +136,8 @@ frontend/  React interface, components, styles, and client utilities
 backend/   Express API, SQLite schema, routes, and services
 ```
 
-The API currently serves authentication, assessment, subsidy, application, and
-aid-ledger routes. It does not host the built frontend. For production, build
-`frontend/dist` and serve it separately behind a static web server. Configure
-`FRONTEND_ORIGIN` for your deployed frontend; behind a reverse proxy, set
+In development, Vite serves the frontend and proxies `/api` to Express. In
+production, Express serves `frontend/dist` and the API from the same origin.
+The API currently serves authentication, assessment, subsidy, application,
+and aid-ledger routes. When deploying behind another reverse proxy, set
 `TRUST_PROXY` to the appropriate hop count.
