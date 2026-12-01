@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { User, Phone, MapPin, X, ArrowRight, Mail, Lock, Users } from 'lucide-react';
+import { User, Phone, MapPin, X, ArrowRight, Mail, Lock, Users, Eye, EyeOff } from 'lucide-react';
 import LocationFields from './LocationFields';
 import {
   CIVIL_STATUS_OPTIONS,
@@ -52,6 +52,7 @@ export default function AuthModal({
   const [formData, setFormData] = useState(emptyProfile);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [rememberEmail, setRememberEmail] = useState(() => Boolean(readRememberedEmail()));
   const isProfile = mode === 'profile';
 
@@ -59,6 +60,7 @@ export default function AuthModal({
     if (!isOpen) return;
     setMode(initialMode);
     setError('');
+    setShowPassword(false);
     const rememberedEmail = readRememberedEmail();
     setRememberEmail(Boolean(rememberedEmail));
     setFormData({ ...emptyProfile, email: rememberedEmail, ...(user && !user.isGuest ? {
@@ -167,18 +169,31 @@ export default function AuthModal({
               </div>
               <div className="auth-field">
                 <label htmlFor="auth-password"><Lock size={14} /> Password *</label>
-                <input
-                  id="auth-password"
-                  type="password"
-                  name="password"
-                  required
-                  minLength="12"
-                  maxLength="128"
-                  value={formData.password}
-                  onChange={update}
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  autoCapitalize="none"
-                />
+                <div className="auth-password-wrap">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? 'text' : 'password'}
+                    name="password"
+                    required
+                    minLength="12"
+                    maxLength="128"
+                    value={formData.password}
+                    onChange={update}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="button"
+                    className="auth-password-toggle"
+                    onClick={() => setShowPassword((current) => !current)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
                 {mode === 'signup' && <small>Use at least 12 characters. Your browser can suggest and save a strong one.</small>}
               </div>
               {mode === 'signin' && (
