@@ -19,10 +19,11 @@ import {
   Sun,
   CloudFog,
   ImagePlus,
+  ExternalLink,
   X
 } from 'lucide-react';
 import { runDamageAssessment } from '../utils/assessmentApi';
-import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
+import { getAssessmentEligibilityModel, getCatalogProgramPresentation } from '../utils/subsidyPresentation';
 import LocationFields from './LocationFields';
 import ManualChecklist, { createManualState, getManualProblem, toManualPayload } from './ManualChecklist';
 
@@ -46,10 +47,14 @@ const SCREENING_OUTCOME_LABELS = {
 
 function ProgramDetailsDialog({ program, onClose, onChoose }) {
   const closeRef = useRef(null);
+  const info = getCatalogProgramPresentation(program);
+  const description = stripPlanningEstimate(info.description || info.purpose);
   const sections = [
     ['Why it appeared in screening', program.reasons],
     ['Information to review or provide', program.missingInformation],
-    ['Conditions and limitations', program.restrictions]
+    ['Conditions and limitations', program.restrictions],
+    ['Requirements', info.requirements],
+    ['How to apply', info.applicationSteps]
   ].filter(([, items]) => items.length > 0);
 
   useEffect(() => {
@@ -83,6 +88,7 @@ function ProgramDetailsDialog({ program, onClose, onChoose }) {
               {SCREENING_OUTCOME_LABELS[program.outcomeKey] || 'Status unavailable'}
             </span>
             <h2 id="program-dialog-title">{program.title || 'Program title unavailable'}</h2>
+            {info.agency && <span className="field-help">{info.agency}</span>}
           </div>
           <button
             type="button"
@@ -96,13 +102,27 @@ function ProgramDetailsDialog({ program, onClose, onChoose }) {
         </div>
 
         <div className="program-dialog-body">
-          {sections.length === 0 && <p className="field-help">No details were returned for this program.</p>}
+          {sections.length === 0 && !description && <p className="field-help">No details were returned for this program.</p>}
+          {description && (
+            <div className="program-dialog-section">
+              <h3>About this program</h3>
+              <p className="program-dialog-text">{description}</p>
+            </div>
+          )}
           {sections.map(([label, items]) => (
             <div key={label} className="program-dialog-section">
               <h3>{label}</h3>
               <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
             </div>
           ))}
+          {info.sourceUrl && (
+            <div className="program-dialog-section">
+              <a href={info.sourceUrl} target="_blank" rel="noopener noreferrer" className="program-dialog-source">
+                Open program source or agency website <ExternalLink size={14} />
+              </a>
+              {info.lastReviewedOn && <p className="field-help">Last reviewed on {info.lastReviewedOn}</p>}
+            </div>
+          )}
         </div>
 
         <div className="program-dialog-actions">

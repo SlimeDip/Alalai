@@ -3606,3 +3606,5 @@ html.dark .upload-drop:hover, html.dark .upload-drop:focus-within { border-color
   opacity: 1;
 }
 
+.program-dialog-text { margin: 0; font-size: 14px; line-height: 1.55; color: var(--slate-700); overflow-wrap: anywhere; }
+.program-dialog-source { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--primary); }
