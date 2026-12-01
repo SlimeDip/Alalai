@@ -915,6 +915,21 @@ body {
   margin-bottom: 14px;
 }
 
+.auth-section .location-toolbar + div .form-group { margin-bottom: 13px; }
+.auth-section .location-toolbar + div .form-label {
+  margin-bottom: 6px;
+  color: #778391;
+  font-size: 14px;
+  font-weight: 700;
+}
+.auth-section .location-toolbar + div .form-input {
+  min-height: 50px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 16px;
+}
+
 .auth-sheet .profile-section .form-section-label,
 .auth-sheet .auth-section .form-section-label {
   border: 0;
@@ -3161,18 +3176,29 @@ html.dark .disaster-card.selected .disaster-card-check { border-color: #7692ff; 
 .auth-field select {
   width: 100%;
   min-height: 50px;
-  padding: 12px 38px 12px 14px;
+  padding: 12px 42px 12px 14px;
   border: 1px solid #e0e6eb;
   border-radius: 9px;
   background-color: #fff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23778391' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 14px;
   color: #24313d;
   font-size: 16px;
   outline: 0;
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
   transition: border-color .15s, box-shadow .15s;
 }
 .auth-field select:focus { border-color: #9aa8b5; box-shadow: 0 0 0 3px rgb(148 163 184 / 16%); }
-html.dark .auth-field select { background-color: #242424; border-color: #525252; color: #f8fafc; }
+html.dark .auth-field select {
+  background-color: #242424;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  border-color: #525252;
+  color: #f8fafc;
+}
 html.dark .auth-field select:focus { border-color: #7692ff; box-shadow: 0 0 0 3px rgb(118 146 255 / 25%); }
 
 /* ---------- Damage assessment results: aligned program cards ---------- */
