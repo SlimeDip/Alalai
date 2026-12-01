@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { User, Phone, MapPin, X, ArrowRight, Mail, Lock, Users, Eye, EyeOff } from 'lucide-react';
 import LocationFields from './LocationFields';
 import {
@@ -54,6 +54,7 @@ export default function AuthModal({
   const [saving, setSaving] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberEmail, setRememberEmail] = useState(() => Boolean(readRememberedEmail()));
+  const authFormBodyRef = useRef(null);
   const isProfile = mode === 'profile';
 
   useEffect(() => {
@@ -76,6 +77,11 @@ export default function AuthModal({
   }, [isOpen, initialMode, user]);
 
   if (!isOpen) return null;
+
+  const handleModeChange = (nextMode) => {
+    setMode(nextMode);
+    if (authFormBodyRef.current) authFormBodyRef.current.scrollTop = 0;
+  };
 
   const update = (e) => setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   const handleSubmit = async (e) => {
@@ -132,13 +138,13 @@ export default function AuthModal({
         {error && <div className="error-banner" role="alert">{error}</div>}
         {!isProfile && (
           <div className="auth-mode-toggle" role="tablist">
-            <button type="button" className={mode === 'signin' ? 'active' : ''} onClick={() => setMode('signin')}>Sign in</button>
-            <button type="button" className={mode === 'signup' ? 'active' : ''} onClick={() => setMode('signup')}>Sign up</button>
+            <button type="button" className={mode === 'signin' ? 'active' : ''} onClick={() => handleModeChange('signin')}>Sign in</button>
+            <button type="button" className={mode === 'signup' ? 'active' : ''} onClick={() => handleModeChange('signup')}>Sign up</button>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="auth-form" autoComplete="on" name={mode}>
-          <div className="auth-form-body">
+          <div ref={authFormBodyRef} className="auth-form-body">
           {mode !== 'signin' && (
             <div className="profile-section">
               <p className="form-section-label"><User size={15} /> Personal information</p>
