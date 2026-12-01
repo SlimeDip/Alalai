@@ -26,6 +26,40 @@ export const saveBrowserApplication = (application) => {
   return savedApplication;
 };
 
+export const APPLICATION_NAME_MAX_LENGTH = 80;
+
+export function normalizeApplicationName(name) {
+  return String(name ?? '').trim().slice(0, APPLICATION_NAME_MAX_LENGTH);
+}
+
+// A saved application is shown by its custom name when it has one, otherwise by its reference number.
+export function getApplicationTitle(application) {
+  const program = getApplicationProgram(application);
+  return normalizeApplicationName(application?.application_name)
+    || (program ? `${program} application` : '')
+    || application?.reference_number
+    || 'Untitled application';
+}
+
+// The aid program an application is for (applications are filed for one program).
+export function getApplicationProgram(application) {
+  const programs = Array.isArray(application?.applied_subsidies)
+    ? application.applied_subsidies
+    : [];
+  return programs.find((program) => typeof program === 'string' && program.trim()) || '';
+}
+
+export function renameBrowserApplication(id, name) {
+  const applicationName = normalizeApplicationName(name);
+  const next = readSavedApplications().map((application) => {
+    if (application.id !== id) return application;
+    const { application_name: _previous, ...rest } = application;
+    return applicationName ? { ...rest, application_name: applicationName } : rest;
+  });
+  writeSavedApplications(next);
+  return next;
+}
+
 async function request(path, { csrfToken, ...options } = {}) {
   const response = await fetch(path, {
     credentials: 'include',
@@ -79,4 +113,48 @@ export async function deleteAccountApplication(id, csrfToken) {
     method: 'DELETE',
     csrfToken
   });
+}
+
+export async function renameAccountApplication(id, name, csrfToken) {
+  const result = await request(`/api/applications/${encodeURIComponent(id)}/name`, {
+    method: 'PATCH',
+    csrfToken,
+    body: JSON.stringify({ name: normalizeApplicationName(name) })
+  });
+  return result.data;
+}
+
+export function removeBrowserApplication(id) {
+  const next = readSavedApplications().filter((application) => application.id !== id);
+  writeSavedApplications(next);
+  return next;
+}
+
+let migrationInFlight = null;
+
+// Moves browser-only records into the signed-in account. A record is removed from the browser
+// only after the server has saved it; records the server rejects (for example, ones with no
+// aid program) stay in the browser so nothing is lost.
+export function migrateBrowserApplications(csrfToken) {
+  if (migrationInFlight) return migrationInFlight;
+
+  migrationInFlight = (async () => {
+    const outcome = { migrated: 0, failed: 0 };
+    for (const record of readSavedApplications()) {
+      const { id, reference_number: _reference, saved_at: _savedAt, application_name: name, ...payload } = record;
+      try {
+        const saved = await saveAccountApplication(payload, csrfToken);
+        if (name) {
+          await renameAccountApplication(saved.id, name, csrfToken).catch(() => {});
+        }
+        removeBrowserApplication(id);
+        outcome.migrated += 1;
+      } catch {
+        outcome.failed += 1;
+      }
+    }
+    return outcome;
+  })().finally(() => { migrationInFlight = null; });
+
+  return migrationInFlight;
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Printer,
   Save,
@@ -16,11 +16,17 @@ import {
 } from 'lucide-react';
 import {
   saveBrowserApplication,
-  saveAccountApplication
+  saveAccountApplication,
+  removeBrowserApplication,
+  getApplicationProgram
 } from '../utils/applicationStorage';
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
-import { createApplicationFormData } from '../utils/applicationForm';
+import { fetchSubsidyCatalog } from '../utils/subsidyApi';
+import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
+import { applyCaseAutofill, createApplicationFormData, getCaseAutofillValues } from '../utils/applicationForm';
 import LocationFields from './LocationFields';
+
+const PROGRAM_REQUIRED_MESSAGE = 'Choose the aid program this application is for.';
 
 export default function OfficialApplicationView({
   initialData,
@@ -39,7 +45,33 @@ export default function OfficialApplicationView({
   const [recoveryCases, setRecoveryCases] = useState([]);
   const [casesLoading, setCasesLoading] = useState(false);
   const [casesError, setCasesError] = useState('');
+  const [catalog, setCatalog] = useState([]);
+  const [catalogError, setCatalogError] = useState('');
+  const feedbackRef = useRef(null);
+  // Fields the user typed into themselves; case auto-fill never overwrites these.
+  const editedFieldsRef = useRef(new Set());
+  const [autofillNotice, setAutofillNotice] = useState(null);
   const isAccountUser = Boolean(user && !user.isGuest);
+
+  // Bring the result of Save / Print into view; the message sits at the top of the page, while
+  // the buttons that trigger it are at the bottom, so it would otherwise go unnoticed.
+  useEffect(() => {
+    if (!saveError && !saveSuccess) return;
+    const target = saveError === PROGRAM_REQUIRED_MESSAGE
+      ? document.getElementById('application-program')
+      : feedbackRef.current;
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (target.id === 'application-program') target.focus({ preventScroll: true });
+  }, [saveError, saveSuccess]);
+
+  useEffect(() => {
+    let active = true;
+    fetchSubsidyCatalog()
+      .then((subsidies) => { if (active) setCatalog(subsidies); })
+      .catch((error) => { if (active) setCatalogError(error.message); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -66,17 +98,69 @@ export default function OfficialApplicationView({
     return () => { active = false; };
   }, [isAccountUser, user]);
 
+  const selectedProgram = getApplicationProgram(formData);
+
+  const handleProgramChange = (event) => {
+    const title = event.target.value;
+    const previousProgram = catalog.find((subsidy) => subsidy.title === selectedProgram);
+    const nextProgram = catalog.find((subsidy) => subsidy.title === title);
+    setSaveError('');
+    setFormData((prev) => {
+      const previousAmount = Number(prev.requested_amount_php) || 0;
+      const amountUntouched = previousAmount === 0
+        || previousAmount === Number(previousProgram?.max_amount_php);
+      return {
+        ...prev,
+        applied_subsidies: title ? [title] : [],
+        ...(nextProgram && amountUntouched
+          ? { requested_amount_php: nextProgram.max_amount_php || 0 }
+          : {})
+      };
+    });
+  };
+
   const hasAgriculturalProgram = formData.applied_subsidies.some((program) =>
     /sure|crop insurance|pcic|agricultural|farm|fish/i.test(program)
   );
 
+  const fillFromCase = (caseId, { force = false } = {}) => {
+    const recoveryCase = recoveryCases.find((candidate) => candidate.case_id === caseId);
+    if (!recoveryCase) {
+      setAutofillNotice(null);
+      return;
+    }
+    const edited = force ? new Set() : editedFieldsRef.current;
+    const { next, changed, previous } = applyCaseAutofill(
+      formData,
+      getCaseAutofillValues(recoveryCase),
+      edited
+    );
+    if (changed.length === 0) {
+      setAutofillNotice({ labels: [], previous: {}, empty: true });
+      return;
+    }
+    setFormData({ ...next, case_id: caseId });
+    setAutofillNotice({ labels: changed.map((entry) => entry.label), previous, empty: false });
+  };
+
+  const undoAutofill = () => {
+    if (!autofillNotice) return;
+    setFormData((prev) => ({ ...prev, ...autofillNotice.previous }));
+    setAutofillNotice(null);
+  };
+
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
+    if (name === 'case_id') {
+      setFormData((prev) => ({ ...prev, case_id: value || null }));
+      if (value) fillFromCase(value);
+      else setAutofillNotice(null);
+      return;
+    }
+    editedFieldsRef.current.add(name);
     setFormData((prev) => ({
       ...prev,
-      [name]: name === 'case_id'
-        ? (value || null)
-        : type === 'checkbox' ? checked : value,
+      [name]: type === 'checkbox' ? checked : value,
       ...(name === 'birth_date' && value
         ? { applicant_age: Math.max(0, Math.floor((Date.now() - new Date(`${value}T00:00:00`).getTime()) / 31557600000)) }
         : {}),
@@ -87,6 +171,11 @@ export default function OfficialApplicationView({
   };
 
   const handleDownloadPdfOrPrint = () => {
+    if (!selectedProgram) {
+      setSaveError(PROGRAM_REQUIRED_MESSAGE);
+      setActiveView('editor');
+      return;
+    }
     if (!formData.sworn_attestation) {
       setSaveError("Confirm the sworn attestation before saving or printing this application.");
       return;
@@ -95,11 +184,20 @@ export default function OfficialApplicationView({
   };
 
   const openPdfView = () => {
+    if (!selectedProgram) {
+      setSaveError(PROGRAM_REQUIRED_MESSAGE);
+      setActiveView('editor');
+      return;
+    }
     setActiveView('preview');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSaveToDatabase = async () => {
+    if (!selectedProgram) {
+      setSaveError(PROGRAM_REQUIRED_MESSAGE);
+      return;
+    }
     if (!formData.sworn_attestation) {
       setSaveError("Confirm the sworn attestation before saving or printing this application.");
       return;
@@ -116,6 +214,10 @@ export default function OfficialApplicationView({
       let savedApplication;
       if (user && !user.isGuest) {
         savedApplication = await saveAccountApplication(application, csrfToken);
+        // A browser-only record becomes an account record, so drop the browser copy.
+        if (typeof application.id === 'string' && application.id.startsWith('LOCAL-')) {
+          removeBrowserApplication(application.id);
+        }
       } else {
         savedApplication = saveBrowserApplication(application);
       }
@@ -135,6 +237,16 @@ export default function OfficialApplicationView({
     }
   };
 
+  const linkedCase = recoveryCases.find((recoveryCase) => recoveryCase.case_id === formData.case_id);
+  const screenedProgramTitles = linkedCase
+    ? getAssessmentEligibilityModel({
+      eligibility_results: linkedCase.eligibility_results,
+      matched_subsidies: linkedCase.recommended_subsidies
+    }).programs
+      .map((program) => program.title)
+      .filter((title) => typeof title === 'string' && title.trim())
+    : [];
+
   const selectedCaseExists = recoveryCases.some(
     (recoveryCase) => recoveryCase.case_id === formData.case_id
   );
@@ -149,7 +261,12 @@ export default function OfficialApplicationView({
               <FileText size={20} color="var(--primary)" />
               {"Disaster Assistance Application"}
             </h2>
-            <p className="flow-subheading">{"Aid program"}: <strong>{formData.applied_subsidies[0] || "General aid"}</strong></p>
+            <p className="flow-subheading">
+              {"Application for"}:{' '}
+              {selectedProgram
+                ? <strong>{selectedProgram}</strong>
+                : <strong className="program-missing-text">No program chosen yet</strong>}
+            </p>
           </div>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -187,13 +304,13 @@ export default function OfficialApplicationView({
         </div>
 
         {saveSuccess && (
-          <div role="status" className="alert alert-success">
+          <div role="status" className="alert alert-success" ref={feedbackRef}>
             <CheckCircle2 size={16} />
             <strong>{saveSuccess}</strong>
           </div>
         )}
         {saveError && (
-          <div role="alert" className="alert alert-error">
+          <div role="alert" className="alert alert-error" ref={feedbackRef} tabIndex={-1}>
             {saveError}
           </div>
         )}
@@ -201,13 +318,48 @@ export default function OfficialApplicationView({
 
       {/* VIEW 1: CLEAN RESPONSIVE FORM EDITOR */}
       {activeView === 'editor' && (
-        <div className="flow-card application-editor no-print">
-          <div className="application-form-heading">
-            <span>ALALAI COMMUNITY DISASTER ASSISTANCE</span>
-            <strong>{"I. Applicant and Household Details"}</strong>
-          </div>
+        <div className="application-editor no-print">
+          <section className="app-section">
+            <h3 className="app-section-title"><span>1</span>{"Aid program"}</h3>
+            <div className="form-group">
+              <label className="form-label" htmlFor="application-program">
+                {"This application is for"} *
+              </label>
+              <select
+                id="application-program"
+                name="program"
+                value={selectedProgram}
+                onChange={handleProgramChange}
+                className={`form-select${saveError === PROGRAM_REQUIRED_MESSAGE ? ' is-invalid' : ''}`}
+                aria-required="true"
+                aria-invalid={saveError === PROGRAM_REQUIRED_MESSAGE}
+              >
+                <option value="">{"Select an aid program"}</option>
+                {selectedProgram && !catalog.some((subsidy) => subsidy.title === selectedProgram) && (
+                  <option value={selectedProgram}>{selectedProgram}</option>
+                )}
+                {screenedProgramTitles.length > 0 && (
+                  <optgroup label="Screened for the linked case">
+                    {screenedProgramTitles.map((title) => (
+                      <option key={`screened-${title}`} value={title}>{title}</option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label={screenedProgramTitles.length ? 'Other aid programs' : 'Aid programs'}>
+                  {catalog
+                    .filter((subsidy) => !screenedProgramTitles.includes(subsidy.title))
+                    .map((subsidy) => (
+                      <option key={subsidy.id || subsidy.title} value={subsidy.title}>{subsidy.title}</option>
+                    ))}
+                </optgroup>
+              </select>
+              {catalogError && <p role="alert" className="field-help">{catalogError}</p>}
+            </div>
+          </section>
 
-          <div className="form-group">
+          <section className="app-section">
+            <h3 className="app-section-title"><span>2</span>{"Link to a case (optional)"}</h3>
+            <div className="form-group">
             <label className="form-label" htmlFor="application-recovery-case">
               {"Recovery case"}
             </label>
@@ -238,18 +390,40 @@ export default function OfficialApplicationView({
                   </option>
                 ))}
             </select>
-            <p className="field-help">{"Choose the case this application concerns. Linking is optional; Alalai will not select a case automatically."}</p>
+            {autofillNotice && (
+              <div role="status" className="autofill-notice">
+                {autofillNotice.empty ? (
+                  <span>{"Nothing new to fill in from this case. Your form already matches it or you edited those fields."}</span>
+                ) : (
+                  <span>
+                    <strong>{"Filled from this case"}</strong>: {autofillNotice.labels.join(', ')}.
+                  </span>
+                )}
+                <span className="autofill-actions">
+                  {!autofillNotice.empty && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={undoAutofill}>{"Undo"}</button>
+                  )}
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => fillFromCase(formData.case_id, { force: true })}>
+                    {"Replace all with case details"}
+                  </button>
+                </span>
+              </div>
+            )}
+            {formData.case_id && selectedCaseExists && !autofillNotice && (
+              <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 8 }} onClick={() => fillFromCase(formData.case_id)}>
+                {"Fill form from this case"}
+              </button>
+            )}
             {casesLoading && <p className="field-help">{"Loading your recovery cases…"}</p>}
             {casesError && <p role="alert" className="field-help">{casesError}</p>}
             {!isAccountUser && <p className="field-help">{"Sign in to choose from your saved recovery cases. You may continue without linking a case."}</p>}
           </div>
+          </section>
 
-          <h3 className="application-section-heading">
-            {"I. Applicant and Household Details"}
-          </h3>
-
-          <div className="form-grid">
-            <div className="form-group">
+          <section className="app-section">
+            <h3 className="app-section-title"><span>3</span>{"Applicant"}</h3>
+            <div className="app-grid">
+<div className="form-group">
               <label className="form-label">{"Applicant Full Name"} *</label>
               <input
                 type="text"
@@ -260,8 +434,7 @@ export default function OfficialApplicationView({
                 placeholder="Hal. Juan Dela Cruz"
               />
             </div>
-
-            <div className="form-group">
+<div className="form-group">
               <label className="form-label">{"Age"}</label>
               <input
                 type="number"
@@ -271,13 +444,11 @@ export default function OfficialApplicationView({
                 className="form-input"
               />
             </div>
-
-            <div className="form-group">
+<div className="form-group">
               <label className="form-label">Date of birth</label>
               <input type="date" name="birth_date" value={formData.birth_date} onChange={handleChange} className="form-input" />
             </div>
-
-            <div className="form-group">
+<div className="form-group">
               <label className="form-label">Sex</label>
               <select name="sex" value={formData.sex} onChange={handleChange} className="form-select">
                 <option value="">Select</option>
@@ -287,8 +458,7 @@ export default function OfficialApplicationView({
                 <option value="Prefer not to say">Prefer not to say</option>
               </select>
             </div>
-
-            <div className="form-group">
+<div className="form-group">
               <label className="form-label">{"Civil Status"}</label>
               <select
                 name="civil_status"
@@ -302,8 +472,24 @@ export default function OfficialApplicationView({
                 <option value="Solo Parent">Solo Parent</option>
               </select>
             </div>
+<div className="form-group">
+              <label className="form-label">{"Contact Number"}</label>
+              <input
+                type="text"
+                name="contact_number"
+                value={formData.contact_number}
+                onChange={handleChange}
+                className="form-input"
+                placeholder="0917-000-0000"
+              />
+            </div>
+            </div>
+          </section>
 
-            <div className="form-group">
+          <section className="app-section">
+            <h3 className="app-section-title"><span>4</span>{"Identification"}</h3>
+            <div className="app-grid">
+<div className="form-group">
               <label className="form-label">{"Valid ID Type"}</label>
               <select
                 name="valid_id_type"
@@ -319,8 +505,7 @@ export default function OfficialApplicationView({
                 <option value="SSS / UMID / GSIS Card">SSS / UMID / GSIS Card</option>
               </select>
             </div>
-
-            <div className="form-group">
+<div className="form-group">
               <label className="form-label">{"ID Number"}</label>
               <input
                 type="text"
@@ -331,21 +516,11 @@ export default function OfficialApplicationView({
                 placeholder="Hal. 1234-5678-9012"
               />
             </div>
-
-            <div className="form-group">
-              <label className="form-label">{"Contact Number"}</label>
-              <input
-                type="text"
-                name="contact_number"
-                value={formData.contact_number}
-                onChange={handleChange}
-                className="form-input"
-                placeholder="0917-000-0000"
-              />
             </div>
-          </div>
+          </section>
 
-          <div style={{ marginTop: 12 }}>
+          <section className="app-section">
+            <h3 className="app-section-title"><span>5</span>{"Home address"}</h3>
             <LocationFields
               values={{
                 province: formData.province,
@@ -360,23 +535,48 @@ export default function OfficialApplicationView({
                   barangay: 'barangay',
                   purokStreet: 'purok_street',
                 };
+                editedFieldsRef.current.add(keyMap[field]);
                 setFormData((prev) => ({ ...prev, [keyMap[field]]: value }));
               }}
               includeStreet={true}
               required={true}
             />
-          </div>
+          </section>
 
-          <div className="form-grid" style={{ marginTop: 8 }}>
-            <div className="form-group">
+          <section className="app-section">
+            <h3 className="app-section-title"><span>6</span>{"Household"}</h3>
+            <div className="app-grid">
+<div className="form-group">
               <label className="form-label">Household members *</label>
               <input type="number" min="1" name="household_members_count" value={formData.household_members_count} onChange={handleChange} className="form-input" />
             </div>
-            <div className="form-group">
+<div className="form-group">
+                <label className="form-label">{"Spouse name"}</label>
+                <input
+                  type="text"
+                  name="spouse_name"
+                  value={formData.spouse_name}
+                  onChange={handleChange}
+                  className="form-input"
+                  placeholder={formData.civil_status.includes('Single') ? 'N/A' : "Spouse name"}
+                />
+              </div>
+<div className="form-group">
+                <label className="form-label">{"Number of children"}</label>
+                <input
+                  type="text"
+                  name="children_count"
+                  value={formData.children_count}
+                  onChange={handleChange}
+                  className="form-input"
+                  placeholder={formData.civil_status.includes('Single') ? 'N/A' : '0'}
+                />
+              </div>
+<div className="form-group">
               <label className="form-label">Occupation / livelihood</label>
               <input type="text" name="occupation" value={formData.occupation} onChange={handleChange} className="form-input" placeholder="Farmer, fisherfolk, vendor, employee" />
             </div>
-            <div className="form-group">
+<div className="form-group">
               <label className="form-label">Beneficiary category</label>
               <select name="beneficiary_category" value={formData.beneficiary_category} onChange={handleChange} className="form-select">
                 <option value="">Select if applicable</option>
@@ -386,33 +586,13 @@ export default function OfficialApplicationView({
                 <option value="Livelihood worker / microenterprise">Livelihood worker / microenterprise</option>
               </select>
             </div>
-          </div>
+            </div>
+          </section>
 
-          <div className="form-grid" style={{ marginTop: 8 }}>
-            <div className="form-group">
-              <label className="form-label">Barangay certificate / incident reference</label>
-              <input type="text" name="barangay_certificate_reference" value={formData.barangay_certificate_reference} onChange={handleChange} className="form-input" placeholder="Reference number, if issued" />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Authorized representative</label>
-              <input type="text" name="representative_name" value={formData.representative_name} onChange={handleChange} className="form-input" placeholder="Only if filing through a representative" />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Representative relationship</label>
-              <input type="text" name="representative_relationship" value={formData.representative_relationship} onChange={handleChange} className="form-input" />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Representative contact</label>
-              <input type="text" name="representative_contact" value={formData.representative_contact} onChange={handleChange} className="form-input" />
-            </div>
-          </div>
-
-          <h3 className="application-section-heading">
-            {"II. Disaster and Damage Details"}
-          </h3>
-
-          <div className="form-grid">
-            <div className="form-group">
+          <section className="app-section">
+            <h3 className="app-section-title"><span>7</span>{"Disaster and damage"}</h3>
+            <div className="app-grid">
+<div className="form-group">
               <label className="form-label">{"Disaster Event"}</label>
               <input
                 type="text"
@@ -422,8 +602,7 @@ export default function OfficialApplicationView({
                 className="form-input"
               />
             </div>
-
-            <div className="form-group">
+<div className="form-group">
               <label className="form-label">{"Incident Date"}</label>
               <input
                 type="date"
@@ -433,8 +612,7 @@ export default function OfficialApplicationView({
                 className="form-input"
               />
             </div>
-
-            <div className="form-group">
+<div className="form-group">
               <label className="form-label">{"Estimated Damage (₱)"}</label>
               <input
                 type="number"
@@ -444,8 +622,7 @@ export default function OfficialApplicationView({
                 className="form-input"
               />
             </div>
-
-            <div className="form-group">
+<div className="form-group">
               <label className="form-label">{"Requested Amount of Aid (₱)"}</label>
               <input
                 type="number"
@@ -455,13 +632,36 @@ export default function OfficialApplicationView({
                 className="form-input"
               />
             </div>
+            </div>
+            <div className="app-stack">
+<div className="form-group">
+            <label className="form-label">{"Damage Summary"}</label>
+            <textarea
+              name="damage_summary"
+              rows={3}
+              value={formData.damage_summary}
+              onChange={handleChange}
+              className="form-textarea"
+            />
           </div>
+<div className="form-group">
+            <label className="form-label">{"Family Needs"}</label>
+            <input
+              type="text"
+              name="declared_needs"
+              value={formData.declared_needs}
+              onChange={handleChange}
+              className="form-input"
+            />
+          </div>
+            </div>
+          </section>
 
           {hasAgriculturalProgram && (
-            <>
-              <h3 className="application-section-heading">Agriculture / crop insurance details</h3>
-              <p className="field-help">Complete these only when applying as a farmer or fisherfolk for an agricultural or crop-insurance program.</p>
-              <div className="form-grid">
+            <section className="app-section">
+              <h3 className="app-section-title"><span>8</span>{"Farm / fishery details"}</h3>
+              <p className="field-help">{"Only for farmers or fisherfolk applying to an agricultural or crop-insurance program."}</p>
+              <div className="app-grid">
                 <div className="form-group">
                   <label className="form-label">RSBSA registration number</label>
                   <input type="text" name="rsbsa_number" value={formData.rsbsa_number} onChange={handleChange} className="form-input" />
@@ -489,32 +689,33 @@ export default function OfficialApplicationView({
                   <input type="text" name="pcic_policy_number" value={formData.pcic_policy_number} onChange={handleChange} className="form-input" placeholder="If crop insurance claim" />
                 </div>
               </div>
-            </>
+            </section>
           )}
 
-          <div className="form-group" style={{ marginTop: 8 }}>
-            <label className="form-label">{"Damage Summary"}</label>
-            <textarea
-              name="damage_summary"
-              rows={3}
-              value={formData.damage_summary}
-              onChange={handleChange}
-              className="form-textarea"
-            />
-          </div>
+          <details className="app-section app-optional">
+            <summary>{"Optional: representative and barangay reference"}</summary>
+            <div className="app-grid">
+<div className="form-group">
+              <label className="form-label">Barangay certificate / incident reference</label>
+              <input type="text" name="barangay_certificate_reference" value={formData.barangay_certificate_reference} onChange={handleChange} className="form-input" placeholder="Reference number, if issued" />
+            </div>
+<div className="form-group">
+              <label className="form-label">Authorized representative</label>
+              <input type="text" name="representative_name" value={formData.representative_name} onChange={handleChange} className="form-input" placeholder="Only if filing through a representative" />
+            </div>
+<div className="form-group">
+              <label className="form-label">Representative relationship</label>
+              <input type="text" name="representative_relationship" value={formData.representative_relationship} onChange={handleChange} className="form-input" />
+            </div>
+<div className="form-group">
+              <label className="form-label">Representative contact</label>
+              <input type="text" name="representative_contact" value={formData.representative_contact} onChange={handleChange} className="form-input" />
+            </div>
+            </div>
+          </details>
 
-          <div className="form-group">
-            <label className="form-label">{"Family Needs"}</label>
-            <input
-              type="text"
-              name="declared_needs"
-              value={formData.declared_needs}
-              onChange={handleChange}
-              className="form-input"
-            />
-          </div>
-
-          <div className="form-group" style={{ marginTop: 16 }}>
+          <section className="app-section app-final">
+            <div className="app-confirm">
             <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
               <input
                 type="checkbox"
@@ -531,53 +732,12 @@ export default function OfficialApplicationView({
               </span>
             </label>
           </div>
-
-          {/* Household summary */}
-          <div style={{ marginTop: 20 }}>
-            <strong style={{ display: 'block', fontSize: 15, marginBottom: 10 }}>{"Household Members (Living in the dwelling)"}</strong>
-            <div className="form-grid">
-              <div className="form-group">
-                <label className="form-label">{"Spouse name"}</label>
-                <input
-                  type="text"
-                  name="spouse_name"
-                  value={formData.spouse_name}
-                  onChange={handleChange}
-                  className="form-input"
-                  placeholder={formData.civil_status.includes('Single') ? 'N/A' : "Spouse name"}
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">{"Number of children"}</label>
-                <input
-                  type="text"
-                  name="children_count"
-                  value={formData.children_count}
-                  onChange={handleChange}
-                  className="form-input"
-                  placeholder={formData.civil_status.includes('Single') ? 'N/A' : '0'}
-                />
-              </div>
+            <div className="app-actions">
+              <button type="button" className="btn btn-primary btn-lg" disabled={saving} onClick={handleSaveToDatabase}>
+                <Save size={16} /> {saving ? '…' : "Save Application"}
+              </button>
             </div>
-          </div>
-
-          <div style={{ marginTop: 24, display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-            <button
-              type="button"
-              className="btn-pill-primary"
-              onClick={() => {
-                setActiveView('preview');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            >
-              <Eye size={16} /> I-preview ang A4 Form
-            </button>
-          </div>
-          <div className="form-actions-row application-bottom-actions" style={{ flexDirection: 'column', alignItems: 'flex-end' }}>
-            <button type="button" className="btn btn-primary btn-lg" disabled={saving} onClick={handleSaveToDatabase}>
-              <Save size={16} /> {saving ? '…' : "Save Application"}
-            </button>
-          </div>
+          </section>
         </div>
       )}
 
@@ -594,14 +754,6 @@ export default function OfficialApplicationView({
             <div>
               {"A4 format: This form is designed to fit on one standard A4 page (210mm x 297mm). Saving or printing does not submit it to an agency."}
             </div>
-            <button
-              type="button"
-              className="btn-pill-dark"
-              style={{ fontSize: 13, padding: '8px 18px' }}
-              onClick={handleDownloadPdfOrPrint}
-            >
-              <Download size={14} /> {"Print / Save as PDF (A4)"}
-            </button>
           </div>
           )}
 
@@ -706,12 +858,10 @@ export default function OfficialApplicationView({
                     </td>
                   </tr>
                   <tr>
-                    <th>Hinihiling na Ayuda</th>
+                    <th>Programa / Hinihiling na Ayuda</th>
                     <td colSpan={3}>
                       <strong>
-                        {formData.applied_subsidies && formData.applied_subsidies.length > 0
-                          ? formData.applied_subsidies.join(', ')
-                          : 'Emergency shelter / family relief (local programs)'}
+                        {selectedProgram || '________________________ (program not chosen)'}
                       </strong>
                       <span style={{ marginLeft: 12 }}>
                         (Halaga: ₱{Number(formData.requested_amount_php || 0).toLocaleString()})

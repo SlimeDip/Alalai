@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import BrandLogo from './BrandLogo';
 import { Menu, X, LogOut, LogIn, User, Moon, Sun, ChevronDown } from 'lucide-react';
 
 export default function Header({
@@ -75,7 +76,7 @@ export default function Header({
           tabIndex={0}
         >
           <div className="brand-logo">
-            {"Alalai"}
+            <BrandLogo />
           </div>
         </div>
 
@@ -134,9 +135,15 @@ export default function Header({
 
           {user && !user.isGuest ? (
             <div className="nav-user-cluster">
-              <button type="button" className="btn-pill-dark" onClick={onOpenProfile}>
+              <button
+                type="button"
+                className="btn-pill-dark nav-user-btn"
+                onClick={onOpenProfile}
+                aria-label={`Profile: ${(user?.name || '').split(' ')[0] || 'Guest'}`}
+                title={user?.name || 'Profile'}
+              >
                 <User size={14} />
-                <span>{(user?.name || '').split(' ')[0] || "Guest"}</span>
+                <span className="nav-user-name">{(user?.name || '').split(' ')[0] || "Guest"}</span>
               </button>
               <button type="button" className="btn btn-secondary btn-sm nav-logout-btn" onClick={onLogout} title={"Sign Out"} aria-label="Sign out">
                 <LogOut size={13} />
@@ -144,9 +151,6 @@ export default function Header({
             </div>
           ) : (
             <div className="nav-user-cluster">
-              <button type="button" className="btn btn-secondary nav-guest-btn" onClick={onContinueAsGuest}>
-                {"Continue as Guest"}
-              </button>
               <button type="button" className="btn-pill-dark" onClick={onOpenLogin}>
                 <LogIn size={14} />
                 {"Sign In"}
@@ -169,7 +173,7 @@ export default function Header({
         <div className="mobile-drawer-overlay" style={{ display: 'block' }} onClick={() => setMobileMenuOpen(false)}>
           <div className="mobile-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-drawer-top">
-              <div className="brand-logo">{"Alalai"}</div>
+              <div className="brand-logo"><BrandLogo /></div>
               <button type="button" onClick={() => setMobileMenuOpen(false)} className="icon-btn" aria-label="Close menu">
                 <X size={20} />
               </button>
@@ -204,9 +208,6 @@ export default function Header({
                 </>
               ) : (
                 <>
-                  <button type="button" className="btn btn-secondary" style={{ width: '100%', marginBottom: '8px' }} onClick={() => { onContinueAsGuest(); setMobileMenuOpen(false); }}>
-                    {"Continue as Guest"}
-                  </button>
                   <button type="button" className="btn-pill-dark" style={{ width: '100%' }} onClick={() => { setMobileMenuOpen(false); onOpenLogin(); }}>
                     {"Sign In"}
                   </button>

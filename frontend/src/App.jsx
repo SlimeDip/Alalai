@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import Header from './components/Header';
+import Footer from './components/Footer';
 import LandingPage from './components/LandingPage';
 import RecoveryDashboard from './components/RecoveryDashboard';
 import AuthModal from './components/AuthModal';
@@ -8,8 +9,12 @@ import SubsidyCatalog from './components/SubsidyCatalog';
 import OfficialApplicationView from './components/OfficialApplicationView';
 import SavedApplicationsList from './components/SavedApplicationsList';
 import AidLedger from './components/AidLedger';
+import { migrateBrowserApplications } from './utils/applicationStorage';
 import RecoveryCaseWorkspace from './components/RecoveryCaseWorkspace';
-import { createCaseApplicationContext } from './utils/recoveryCaseWorkspace';
+import {
+  createCaseApplicationContext,
+  createCaseProgramApplicationContext
+} from './utils/recoveryCaseWorkspace';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('landing');
@@ -41,10 +46,23 @@ export default function App() {
           setUser(result.data);
           setCsrfToken(result.csrfToken || '');
           localStorage.setItem('alalai_user', JSON.stringify(result.data));
+        } else {
+          // Session expired or missing: drop the cached account so we never
+          // act as signed-in without a valid session + CSRF token.
+          setCsrfToken('');
+          setUser({ isGuest: true, name: 'Guest' });
+          try { localStorage.removeItem('alalai_user'); } catch {}
         }
       })
       .catch(() => {});
   }, []);
+
+  // Move guest/browser-only applications into the account as soon as someone is signed in.
+  useEffect(() => {
+    if (user && !user.isGuest && csrfToken) {
+      migrateBrowserApplications(csrfToken).catch(() => {});
+    }
+  }, [user, csrfToken]);
 
   const handleAuth = async (mode, credentials) => {
     const response = await fetch(`/api/auth/${mode === 'signup' ? 'register' : 'login'}`, {
@@ -147,6 +165,13 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleApplyToProgramFromCase = (recoveryCase, program) => {
+    setSelectedApplicationData(createCaseProgramApplicationContext(recoveryCase, program));
+    setApplicationFormVersion((version) => version + 1);
+    setActiveTab('application');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleDashboardPrepareApplication = (recoveryCase) => {
     setSelectedApplicationData({
       ...createCaseApplicationContext(recoveryCase),
@@ -180,6 +205,8 @@ export default function App() {
     onOpenCases: (caseId) => handleNavigateToCaseWorkflow('cases', caseId),
     onPrepareApplication: handleDashboardPrepareApplication,
     onOpenApplication: handleDashboardOpenApplication,
+    onOpenAidOptions: () => setActiveTab('subsidies'),
+    onOpenSaved: () => setActiveTab('saved'),
     onOpenAidLedger: (caseId) => handleNavigateToCaseWorkflow('aid', caseId)
   };
 
@@ -261,10 +288,12 @@ export default function App() {
             <RecoveryCaseWorkspace
               key={user?.id || user?.user_id || 'guest'}
               user={user}
+              csrfToken={csrfToken}
               initialCaseId={workflowCaseId}
               onOpenLogin={() => { setAuthModalMode('signin'); setAuthModalOpen(true); }}
               onStartAssessment={() => setActiveTab('assessment')}
               onPrepareApplication={handlePrepareApplicationFromCase}
+              onApplyToProgram={handleApplyToProgramFromCase}
               onOpenApplication={handleSelectCaseRelatedApplication}
               onNavigateToWorkflow={handleNavigateToCaseWorkflow}
             />
@@ -281,10 +310,7 @@ export default function App() {
 
         </main>
 
-        <footer className="site-footer no-print">
-          <strong>{"Alalai"}</strong>
-          <span> — {"Alalai is an independent, non-governmental assistance tool. It does not disburse funds directly but assists citizens in preparing organized intake documents for local calamity relief."}</span>
-        </footer>
+        <Footer onNavigate={(tab) => { setWorkflowCaseId(''); setActiveTab(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
       </div>
 
       <AuthModal

@@ -1,12 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { HandCoins, RefreshCw, Trash2, Pencil, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HandCoins, Package, Wallet, Trash2, Pencil, X, Plus, ChevronDown, Check } from 'lucide-react';
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
+import { getCaseTitle } from '../utils/caseNames';
+import { fetchAccountApplications } from '../utils/applicationStorage';
+import { getAppliedProgramSources } from '../utils/aidSources';
 import {
   createAidRecord,
   deleteAidRecord,
   fetchAidLedger,
   updateAidRecord
 } from '../utils/aidApi';
+
+const OTHER_SOURCE = '__other__';
 
 const emptyForm = {
   case_id: '',
@@ -20,8 +25,125 @@ const emptyForm = {
   notes: ''
 };
 
+function SourcePicker({ id, programs, value, isOther, invalid, onSelect }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const rootRef = useRef(null);
+  const listRef = useRef(null);
+  const buttonRef = useRef(null);
+  const choices = [...programs, OTHER_SOURCE];
+  const selectedIndex = isOther ? programs.length : programs.indexOf(value);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    listRef.current?.focus();
+    const onPointerDown = (event) => {
+      if (!rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [open]);
+
+  const openList = () => {
+    setActive(selectedIndex >= 0 ? selectedIndex : 0);
+    setOpen(true);
+  };
+
+  const choose = (choice) => {
+    onSelect(choice);
+    setOpen(false);
+    buttonRef.current?.focus();
+  };
+
+  const onButtonKeyDown = (event) => {
+    if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+      event.preventDefault();
+      openList();
+    }
+  };
+
+  const onListKeyDown = (event) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActive((index) => Math.min(index + 1, choices.length - 1));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActive((index) => Math.max(index - 1, 0));
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setActive(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      setActive(choices.length - 1);
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      choose(choices[active]);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      setOpen(false);
+      buttonRef.current?.focus();
+    } else if (event.key === 'Tab') {
+      setOpen(false);
+    }
+  };
+
+  const label = isOther ? 'Other source…' : value;
+
+  return (
+    <div className="source-picker" ref={rootRef}>
+      <button
+        type="button"
+        id={id}
+        ref={buttonRef}
+        className={`form-select source-picker-trigger${invalid ? ' is-invalid' : ''}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={`${id}-list`}
+        onClick={() => (open ? setOpen(false) : openList())}
+        onKeyDown={onButtonKeyDown}
+      >
+        <span className={label ? '' : 'source-picker-placeholder'}>{label || 'Select a program you applied to'}</span>
+        <ChevronDown size={18} aria-hidden className={open ? 'is-open' : ''} />
+      </button>
+      {open && (
+        <ul
+          id={`${id}-list`}
+          ref={listRef}
+          className="source-picker-list"
+          role="listbox"
+          tabIndex={-1}
+          aria-labelledby={id}
+          aria-activedescendant={`${id}-option-${active}`}
+          onKeyDown={onListKeyDown}
+        >
+          <li role="presentation" className="source-picker-heading">Applied for this incident</li>
+          {choices.map((choice, index) => {
+            const other = choice === OTHER_SOURCE;
+            return (
+              <React.Fragment key={choice}>
+                {other && <li role="presentation" className="source-picker-divider" />}
+                <li
+                  id={`${id}-option-${index}`}
+                  role="option"
+                  aria-selected={index === selectedIndex}
+                  className={`source-picker-option${index === active ? ' is-active' : ''}${other ? ' is-other' : ''}`}
+                  onMouseEnter={() => setActive(index)}
+                  onClick={() => choose(choice)}
+                >
+                  <span>{other ? 'Other source…' : choice}</span>
+                  {index === selectedIndex && <Check size={16} aria-hidden />}
+                </li>
+              </React.Fragment>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function caseLabel(item) {
-  return `${item.disaster_type} — ${item.barangay}, ${item.city_municipality}`;
+  return `${getCaseTitle(item)} — ${item.barangay}, ${item.city_municipality}`;
 }
 
 function php(value) {
@@ -33,6 +155,9 @@ function php(value) {
 
 export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenLogin}) {
   const [cases, setCases] = useState([]);
+  const [applications, setApplications] = useState([]);
+  const [sourceOther, setSourceOther] = useState(false);
+  const [sourceMissing, setSourceMissing] = useState(false);
   const [records, setRecords] = useState([]);
   const [summary, setSummary] = useState({
     cash_total_php: 0,
@@ -53,17 +178,21 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
   const refresh = useCallback(async () => {
     if (!isAccountUser) {
       setCases([]);
+      setApplications([]);
       setRecords([]);
       return;
     }
     setLoading(true);
     setError('');
     try {
-      const [recoveryCases, ledgerResult] = await Promise.all([
+      const [recoveryCases, ledgerResult, savedApplications] = await Promise.all([
         fetchOwnedRecoveryCases(),
-        fetchAidLedger(caseFilter)
+        fetchAidLedger(caseFilter),
+        // The program choices are a convenience; the ledger still works if they can't load.
+        fetchAccountApplications().catch(() => [])
       ]);
       setCases(recoveryCases);
+      setApplications(savedApplications);
       setRecords(ledgerResult.data);
       setSummary(ledgerResult.summary);
     } catch (requestError) {
@@ -99,10 +228,44 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
   const resetForm = () => {
     setForm({ ...emptyForm, case_id: caseFilter });
     setEditingId('');
+    setSourceOther(false);
+  };
+
+  const programSources = useMemo(
+    () => getAppliedProgramSources(applications, form.case_id),
+    [applications, form.case_id]
+  );
+  const sourceIsOther = sourceOther || (Boolean(form.source) && !programSources.includes(form.source));
+
+  const handleCaseChange = (caseId) => {
+    setSourceOther(false);
+    setForm((previous) => ({
+      ...previous,
+      case_id: caseId,
+      // A program picked for the previous incident doesn't carry over to the new one.
+      source: programSources.includes(previous.source) ? '' : previous.source
+    }));
+  };
+
+  const handleSourceSelect = (value) => {
+    setSourceMissing(false);
+    setError('');
+    if (value === OTHER_SOURCE) {
+      setSourceOther(true);
+      setField('source', '');
+    } else {
+      setSourceOther(false);
+      setField('source', value);
+    }
   };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (!form.source.trim()) {
+      setSourceMissing(true);
+      setError('Choose or enter the source of this aid.');
+      return;
+    }
     setSaving(true);
     setError('');
     const payload = {
@@ -126,6 +289,7 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
   };
 
   const beginEdit = (record) => {
+    setSourceOther(false);
     setEditingId(record.aid_id);
     setForm({
       case_id: record.case_id,
@@ -154,25 +318,21 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
 
   if (!isAccountUser) {
     return (
-      <div className="modern-card aid-ledger">
+      <div className="modern-card aid-ledger-guest">
+        <HandCoins size={32} color="var(--primary)" aria-hidden />
         <h1 className="card-heading">{"Aid Received Ledger"}</h1>
-        <p className="card-subheading">{"Sign in to privately save and access aid records across your devices."}</p>
+        <p className="card-subheading">{"Sign in to save and track the aid you receive."}</p>
         <button type="button" className="btn btn-primary" style={{ alignSelf: 'flex-start' }} onClick={onOpenLogin}>{"Sign In"}</button>
       </div>
     );
   }
 
   return (
-    <div className="modern-card">
-      <div className="modern-card-header">
+    <div className="aid-ledger">
+      <div className="aid-ledger-head">
         <div>
-          <h1 className="card-heading"><HandCoins size={21} color="var(--primary)" /> {"Aid Received Ledger"}</h1>
-          <p className="card-subheading">{"Record assistance your household has actually received. Applications or approvals do not create ledger entries."}</p>
-          <p role="note" style={{ color: 'var(--slate-600)', marginTop: 8 }}>{"These records are self-reported and are not official receipts or proof of agency distribution."}</p>
+          <h1 className="card-heading-lg" style={{ marginBottom: 4 }}>{"Aid Received Ledger"}</h1>
         </div>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={refresh} disabled={loading}>
-          <RefreshCw size={14} /> {loading ? "Loading…" : "Refresh"}
-        </button>
       </div>
 
       {error && (
@@ -183,30 +343,33 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
 
       <section className="aid-ledger-summary" aria-label={"Aid summary"}>
         <div className="aid-ledger-stat">
-          <strong>{"Cash assistance received"}</strong>
+          <span className="aid-ledger-stat-icon"><Wallet size={18} aria-hidden /></span>
           <p>{php(summary.cash_total_php)}</p>
+          <strong>{"Cash received"}</strong>
         </div>
         <div className="aid-ledger-stat">
-          <strong>{"In-kind assistance entries"}</strong>
+          <span className="aid-ledger-stat-icon"><Package size={18} aria-hidden /></span>
           <p>{summary.in_kind_entries || 0}</p>
+          <strong>{"In-kind entries"}</strong>
         </div>
         {summary.valued_in_kind_entries > 0 && (
           <div className="aid-ledger-stat">
-            <strong>{"Estimated in-kind value (recorded values only)"}</strong>
+            <span className="aid-ledger-stat-icon"><HandCoins size={18} aria-hidden /></span>
             <p>{php(summary.in_kind_estimated_value_php)}</p>
+            <strong>{"In-kind value (recorded)"}</strong>
           </div>
         )}
       </section>
 
       <form className="aid-ledger-form" onSubmit={handleSubmit}>
-        <div className="modern-card-header" style={{ borderBottom: 0, paddingBottom: 0, marginBottom: 8 }}>
-          <h2 className="application-section-heading" style={{ margin: 0, borderBottom: 0 }}>{editingId ? "Edit aid record" : "Record aid received"}</h2>
+        <div className="aid-ledger-section-head">
+          <h2><Plus size={16} aria-hidden /> {editingId ? "Edit aid record" : "Record aid received"}</h2>
           {editingId && <button type="button" className="btn btn-secondary btn-sm" onClick={resetForm}><X size={14} /> Cancel</button>}
         </div>
-        <div className="form-grid">
+        <div className="app-grid">
           <label className="form-group">
             <span className="form-label">{"Recovery case"} *</span>
-            <select className="form-select" required value={form.case_id} onChange={(event) => setField('case_id', event.target.value)}>
+            <select className="form-select" required value={form.case_id} onChange={(event) => handleCaseChange(event.target.value)}>
               <option value="">{"Select a saved recovery case"}</option>
               {cases.map((item) => <option key={item.id} value={item.id}>{caseLabel(item)}</option>)}
             </select>
@@ -224,10 +387,50 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
               <option value="IN_KIND">{"In-kind"}</option>
             </select>
           </label>
-          <label className="form-group">
-            <span className="form-label">{"Source / organization"} *</span>
-            <input className="form-input" required maxLength={200} value={form.source} onChange={(event) => setField('source', event.target.value)} />
-          </label>
+          <div className="form-group">
+            <label className="form-label" htmlFor="aid-source">{"Source / organization"} *</label>
+            {programSources.length > 0 ? (
+              <>
+                <SourcePicker
+                  id="aid-source"
+                  programs={programSources}
+                  value={form.source}
+                  isOther={sourceIsOther}
+                  invalid={sourceMissing}
+                  onSelect={handleSourceSelect}
+                />
+                {sourceIsOther && (
+                  <input
+                    className="form-input"
+                    style={{ marginTop: 8 }}
+                    required
+                    maxLength={200}
+                    autoFocus={sourceOther}
+                    aria-label="Other source or organization"
+                    placeholder="Type the source or organization"
+                    value={form.source}
+                    onChange={(event) => setField('source', event.target.value)}
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                <input
+                  id="aid-source"
+                  className="form-input"
+                  required
+                  maxLength={200}
+                  value={form.source}
+                  onChange={(event) => setField('source', event.target.value)}
+                />
+                {form.case_id && (
+                  <p className="field-help">
+                    No applications are saved for this incident yet, so type the source.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
           <label className="form-group">
             <span className="form-label">{"Date received"} *</span>
             <input type="date" className="form-input" required value={form.received_on} onChange={(event) => setField('received_on', event.target.value)} />
@@ -264,15 +467,17 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
             <input className="form-input" maxLength={2000} value={form.notes} onChange={(event) => setField('notes', event.target.value)} />
           </label>
         </div>
-        <button type="submit" className="btn btn-primary" disabled={saving || !cases.length}>
-          {saving ? "Saving…" : editingId ? "Save changes" : "Save aid record"}
-        </button>
+        <div className="aid-ledger-form-actions">
+          <button type="submit" className="btn btn-primary" disabled={saving || !cases.length}>
+            {saving ? "Saving…" : editingId ? "Save changes" : "Save aid record"}
+          </button>
+        </div>
         {cases.length === 0 && !loading && <p className="card-subheading">{"Save an account-backed recovery case before tracking a program."}</p>}
       </form>
 
       <section className="aid-ledger-history">
-        <h2 className="application-section-heading">{"Aid records"}</h2>
-        <div className="form-grid" style={{ marginBottom: 16 }}>
+        <div className="aid-ledger-section-head"><h2>{"Aid records"}</h2><span className="aid-ledger-count">{visibleRecords.length}</span></div>
+        <div className="aid-ledger-filters">
           <label className="form-group">
             <span className="form-label">{"Recovery case"}</span>
             <select className="form-select" value={caseFilter} onChange={(event) => setCaseFilter(event.target.value)}>
@@ -299,29 +504,27 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
         {visibleRecords.length === 0 ? (
           <div className="empty-state">{"No aid received has been recorded yet."}</div>
         ) : (
-          <div className="record-list">
+          <div className="aid-ledger-records">
             {visibleRecords.map((record) => (
               <article key={record.aid_id} className="aid-ledger-record">
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                  <div>
-                    <span className="badge badge-agency">{record.aid_type === 'CASH' ? "Cash" : "In-kind"}</span>
-                    <h3 style={{ marginTop: 8 }}>{record.assistance_description || "Cash"}</h3>
-                    <p className="card-subheading">
-                      {"Source / organization"}: {record.source} · {"Date received"}: {record.received_on}
-                    </p>
+                <span className={`aid-ledger-record-icon ${record.aid_type === 'CASH' ? 'is-cash' : 'is-kind'}`}>
+                  {record.aid_type === 'CASH' ? <Wallet size={18} aria-hidden /> : <Package size={18} aria-hidden />}
+                </span>
+                <div className="aid-ledger-record-main">
+                  <h3>{record.assistance_description || "Cash"}</h3>
+                  <p>{record.source} · {record.received_on}{record.aid_type !== 'CASH' && record.quantity ? ` · ${"Quantity"}: ${record.quantity}` : ''}</p>
+                  {record.notes && <p className="aid-ledger-record-notes">{record.notes}</p>}
+                </div>
+                <div className="aid-ledger-record-side">
+                  <strong>
                     {record.aid_type === 'CASH'
-                      ? <p><strong>{php(record.amount_php)}</strong></p>
-                      : (
-                        <>
-                          {record.quantity && <p>{"Quantity"}: {record.quantity}</p>}
-                          {record.estimated_value_php != null && <p>{"Estimated value"}: {php(record.estimated_value_php)}</p>}
-                        </>
-                      )}
-                    {record.notes && <p>{record.notes}</p>}
-                  </div>
+                      ? php(record.amount_php)
+                      : record.estimated_value_php != null ? php(record.estimated_value_php) : '—'}
+                  </strong>
+                  {record.aid_type !== 'CASH' && record.estimated_value_php != null && <span>{"Estimated value"}</span>}
                   <div className="record-actions">
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => beginEdit(record)}><Pencil size={14} /> {"Edit"}</button>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDelete(record)}><Trash2 size={14} /> {"Delete"}</button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => beginEdit(record)} aria-label={"Edit"}><Pencil size={14} /></button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDelete(record)} aria-label={"Delete"}><Trash2 size={14} /></button>
                   </div>
                 </div>
               </article>

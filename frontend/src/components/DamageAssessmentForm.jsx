@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import { formatCategoryLabel, stripPlanningEstimate } from '../utils/textClean';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,50 +19,110 @@ import {
   Tornado,
   Waves,
   Sun,
+  CloudFog,
   ImagePlus,
   X,
 } from 'lucide-react';
 import { runDamageAssessment } from '../utils/assessmentApi';
 import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
 import LocationFields from './LocationFields';
+import ManualChecklist, { createManualState, getManualProblem, toManualPayload } from './ManualChecklist';
 
 const DISASTERS = [
-  { value: 'Typhoon', icon: Wind, title: 'Typhoon / Strong Winds', description: 'Violent winds, blown off roofs, fallen trees' },
-  { value: 'Flash Flood', icon: Droplets, title: 'Flood / Flash Flood', description: 'Overflowing rivers, submerged houses, damaged crops' },
-  { value: 'Earthquake', icon: Activity, title: 'Earthquake', description: 'Ground shaking, cracked walls, collapsed structures' },
-  { value: 'Landslide', icon: Mountain, title: 'Landslide / Mudflow', description: 'Soil erosion, mud ingress, foundation damage' },
-  { value: 'Fire', icon: Flame, title: 'Fire Incident', description: 'Residential fire or electrical fire damage' },
-  { value: 'Volcanic Eruption', icon: Mountain, title: 'Volcanic Ashfall', description: 'Heavy ash on roof, air quality emergency' },
-  { value: 'Tornado', icon: Tornado, title: 'Tornado', description: 'Extreme rotating winds and structural damage' },
-  { value: 'Storm Surge', icon: Waves, title: 'Storm Surge', description: 'Coastal flooding caused by a severe storm' },
-  { value: 'Drought', icon: Sun, title: 'Drought', description: 'Extended lack of rain affecting water and livelihoods' },
-];
-
-const MANUAL_CHECK_KEYS = [
-  { id: 'roof', label: 'Roof and upper structure' },
-  { id: 'walls', label: 'Walls, doors, and windows' },
-  { id: 'flood', label: 'Flood or water damage' },
-  { id: 'agri', label: 'Crops or agricultural equipment' },
-  { id: 'store', label: 'Store, business, or livelihood tools' },
-  { id: 'medical', label: 'Medical or essential household items' }
-];
-
-const COST_TIERS = [
-  { value: 'under15', label: 'Under ₱15,000' },
-  { value: '15to40', label: '₱15,000 to ₱40,000' },
-  { value: '40to100', label: '₱40,000 to ₱100,000' },
-  { value: 'over100', label: 'Over ₱100,000' }
+  { value: 'Typhoon', icon: Wind, title: 'Typhoon / Strong Winds', description: 'Strong winds, roof damage' },
+  { value: 'Flash Flood', icon: Droplets, title: 'Flood / Flash Flood', description: 'Water in homes or farms' },
+  { value: 'Earthquake', icon: Activity, title: 'Earthquake', description: 'Cracked or collapsed walls' },
+  { value: 'Landslide', icon: Mountain, title: 'Landslide / Mudflow', description: 'Mud, soil or rocks hit the home' },
+  { value: 'Fire', icon: Flame, title: 'Fire Incident', description: 'Home or property burned' },
+  { value: 'Volcanic Eruption', icon: CloudFog, title: 'Volcanic Ashfall', description: 'Ash on roofs and crops' },
+  { value: 'Tornado', icon: Tornado, title: 'Tornado', description: 'Twister damage' },
+  { value: 'Storm Surge', icon: Waves, title: 'Storm Surge', description: 'Sea water flooding the coast' },
+  { value: 'Drought', icon: Sun, title: 'Drought', description: 'Dry spell hurting crops or water' },
 ];
 
 const SCREENING_OUTCOME_LABELS = {
-  eligible: 'Likely eligible',
-  maybe: 'Potentially eligible',
-  ineligible: 'Not likely eligible',
-  unavailable: 'Information unavailable'
+  potentialMatch: 'Potential match',
+  needsMoreInformation: 'Needs more info',
+  outcomeUnavailable: 'Not screened'
 };
+
+function ProgramDetailsDialog({ program, onClose, onChoose }) {
+  const closeRef = useRef(null);
+  const sections = [
+    ['Why it appeared in screening', program.reasons],
+    ['Information to review or provide', program.missingInformation],
+    ['Conditions and limitations', program.restrictions]
+  ].filter(([, items]) => items.length > 0);
+
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      className="case-dialog-backdrop"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    >
+      <div
+        className="program-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="program-dialog-title"
+      >
+        <div className="program-dialog-head">
+          <div className="program-dialog-heading">
+            <span className={`subsidy-outcome subsidy-outcome--${program.outcomeClass}`}>
+              {SCREENING_OUTCOME_LABELS[program.outcomeKey] || 'Status unavailable'}
+            </span>
+            <h2 id="program-dialog-title">{program.title || 'Program title unavailable'}</h2>
+          </div>
+          <button
+            type="button"
+            ref={closeRef}
+            className="auth-close-btn"
+            onClick={onClose}
+            aria-label="Close details"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="program-dialog-body">
+          {sections.length === 0 && <p className="field-help">No details were returned for this program.</p>}
+          {sections.map(([label, items]) => (
+            <div key={label} className="program-dialog-section">
+              <h3>{label}</h3>
+              <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
+            </div>
+          ))}
+        </div>
+
+        <div className="program-dialog-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>{"Close"}</button>
+          {program.outcomeKey !== 'noCurrentMatch' && (
+            <button type="button" className="btn btn-primary" onClick={onChoose}>
+              {"Choose This Program"} <ArrowRight size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyForApplication, onViewReliefOptions }) {
   const [currentStep, setCurrentStep] = useState(1);
+  const [detailsProgram, setDetailsProgram] = useState(null);
   const [inputMethod, setInputMethod] = useState(null);
 
   const [formData, setFormData] = useState({
@@ -76,8 +137,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
     damageDescription: ''
   });
 
-  const [manualChecks, setManualChecks] = useState({});
-  const [costTier, setCostTier] = useState('15to40');
+  const [manualState, setManualState] = useState(createManualState);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -163,35 +223,36 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
       return;
     }
 
-    if (inputMethod === 'manual' && !Object.values(manualChecks).some(Boolean)) {
-      setErrorMsg("Check all damages that apply to your situation:");
-      return;
+    if (inputMethod === 'manual') {
+      const problem = getManualProblem(manualState);
+      if (problem) {
+        setErrorMsg(problem);
+        return;
+      }
     }
 
     setLoading(true);
     setErrorMsg('');
     try {
-      const manualDescription = MANUAL_CHECK_KEYS
-        .filter((key) => manualChecks[key.id])
-        .map((key) => key.label)
-        .join('. ');
-      const selectedCostTier = COST_TIERS.find((tier) => tier.value === costTier);
-      const assessmentPayload = {
-        disasterType: formData.disasterType,
-        damageDescription: inputMethod === 'manual'
-          ? `${manualDescription}. Estimated damage range selected by resident: ${selectedCostTier ? selectedCostTier.label : costTier}.`
-          : formData.damageDescription,
-        householdSize: formData.householdSize,
-        manualChecks: Object.fromEntries(
-          MANUAL_CHECK_KEYS.filter((k) => manualChecks[k.id]).map((k) => [k.label, true])
-        ),
-        costTier: inputMethod === 'manual' ? costTier : ''
-      };
+      const isManual = inputMethod === 'manual';
+      const assessmentPayload = isManual
+        ? {
+          ...toManualPayload(manualState),
+          disasterType: formData.disasterType,
+          householdSize: formData.householdSize
+        }
+        : {
+          assessmentMode: 'ai',
+          disasterType: formData.disasterType,
+          damageDescription: formData.damageDescription,
+          householdSize: formData.householdSize
+        };
+      const { damageDescription: _omit, ...applicantFields } = formData;
       const assessment = await runDamageAssessment({
-        ...formData,
+        ...applicantFields,
         ...assessmentPayload,
         incidentDate: formData.incidentDate,
-        damageImage
+        damageImage: isManual ? null : damageImage
       }, csrfToken);
       setResult(assessment);
       goStep(3);
@@ -203,6 +264,8 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
         setErrorMsg("The uploaded image does not appear to show disaster-related damage. Please upload a clear photo of the affected property or area.");
       } else if (err.code === 'AI_UNAVAILABLE') {
         setErrorMsg("The AI damage analysis service is temporarily unavailable. Please try again in a few moments, or use the Manual Checklist method instead.");
+      } else if (err.code === 'INVALID_MANUAL_ASSESSMENT') {
+        setErrorMsg(err.message);
       } else if (err.code === 'MISSING_ANALYSIS_INPUT') {
         setErrorMsg("Please provide a damage description, a damage photo, or both before running the analysis.");
       } else {
@@ -228,7 +291,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
   const startAnotherAssessment = () => {
     setCurrentStep(1);
     setInputMethod(null);
-    setManualChecks({});
+    setManualState(createManualState());
     setResult(null);
     setErrorMsg('');
     clearImage();
@@ -275,22 +338,32 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
 
       {currentStep === 1 && (
         <div className="modern-card">
-          <h2 className="card-heading-lg">{"Select the Disaster You Experienced"}</h2>
-          <p className="card-subheading-lg">{"Please choose which calamity affected your home or livelihood."}</p>
+          <h2 className="card-heading-lg">{"What disaster hit you?"}</h2>
 
-          <div className="disaster-grid">
-            {DISASTERS.map(({ value, icon: Icon, title, description }) => (
-              <button
-                key={value}
-                type="button"
-                className={`disaster-card ${formData.disasterType === value ? 'selected' : ''}`}
-                onClick={() => selectDisaster(value)}
-              >
-                <Icon size={28} strokeWidth={1.75} aria-hidden />
-                <strong>{title}</strong>
-                <span>{description}</span>
-              </button>
-            ))}
+          <div className="disaster-grid" role="group" aria-label="Type of disaster">
+            {DISASTERS.map(({ value, icon: Icon, title, description }) => {
+              const selected = formData.disasterType === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className={`disaster-card ${selected ? 'selected' : ''}`}
+                  aria-pressed={selected}
+                  onClick={() => selectDisaster(value)}
+                >
+                  <span className="disaster-card-icon" aria-hidden>
+                    <Icon size={22} strokeWidth={1.9} />
+                  </span>
+                  <span className="disaster-card-text">
+                    <strong>{title}</strong>
+                    <span>{description}</span>
+                  </span>
+                  <span className="disaster-card-check" aria-hidden>
+                    {selected && <Check size={14} strokeWidth={3} />}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="form-group" style={{ maxWidth: 280, marginTop: 20 }}>
@@ -315,11 +388,47 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
         </div>
       )}
 
-      {currentStep === 2 && (
-        <div className="modern-card">
-          <h2 className="card-heading-lg">{"How Would You Like to Detail the Damages?"}</h2>
-          <p className="card-subheading-lg">{"Choose the method that is most comfortable for you."}</p>
+      {currentStep === 2 && loading && (
+        <div className="analyzing" role="status" aria-live="polite" aria-busy="true">
+          <span className="sr-only">{"Analyzing your damage report. Please wait."}</span>
+          <div className="modern-card results-card">
+            <div className="sk-row sk-between">
+              <div className="sk-col">
+                <div className="sk sk-line sk-w-20" />
+                <div className="sk sk-title sk-w-60" />
+              </div>
+              <div className="sk sk-pill" />
+            </div>
+            <div className="sk-grid-2">
+              <div className="sk sk-box" />
+              <div className="sk sk-box" />
+            </div>
+            <div className="sk sk-line sk-w-100" />
+            <div className="sk sk-line sk-w-80" />
+            <div className="sk sk-callout" />
+          </div>
+          <p className="analyzing-label">{"Analyzing your damage and matching aid programs…"}</p>
+          <div className="sk-cards">
+            {[0, 1, 2].map((i) => (
+              <div className="modern-card sk-card" key={i}>
+                <div className="sk-row sk-between">
+                  <div className="sk sk-chip" />
+                  <div className="sk sk-line sk-w-20" />
+                </div>
+                <div className="sk sk-title sk-w-80" />
+                <div className="sk sk-line sk-w-100" />
+                <div className="sk sk-line sk-w-60" />
+                <div className="sk sk-btn" />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
+      {currentStep === 2 && (
+        <div className="modern-card" style={loading ? { display: 'none' } : undefined}>
+          <h2 className="card-heading-lg">{"How Would You Like to Detail the Damages?"}</h2>
+          
           {!inputMethod && (
             <div className="method-grid">
               <button type="button" className="method-card" onClick={() => setInputMethod('ai')}>
@@ -331,7 +440,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
               <button type="button" className="method-card" onClick={() => setInputMethod('manual')}>
                 <ClipboardList size={32} aria-hidden />
                 <strong>{"Manual Damage Checklist"}</strong>
-                <p>{"Prefer not to type? Simply tick checkboxes for the items that were damaged in your home or farm."}</p>
+                <p>{"Prefer not to type? Tick what was damaged, say how badly, and give your estimated loss. Scored by fixed rules, with no AI involved."}</p>
                 <span className="method-action">{"Use Checklist"}</span>
               </button>
             </div>
@@ -339,38 +448,33 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
 
           {inputMethod && (
             <form onSubmit={handleAnalyze}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ marginBottom: 16 }}
-                onClick={() => setInputMethod(null)}
-              >
-                <ArrowLeft size={14} /> {"Back"}
-              </button>
-
               {inputMethod === 'ai' && (
                 <>
                   <div className="form-group">
-                    <label className="form-label">{"Describe what happened to your home or belongings"}</label>
                     <textarea
                       name="damageDescription"
+                      aria-label="Describe the damage to your home or belongings"
                       value={formData.damageDescription}
                       onChange={handleChange}
                       rows={5}
                       className="form-textarea form-input-lg"
-                      placeholder={"Example: Strong typhoon winds tore off 10 GI sheets from our roof. Rain water flooded the bedrooms and damaged our rice sacks and mattress..."}
+                      placeholder={"Example: The typhoon blew off our roof. The bedroom flooded and our mattress and rice were ruined."}
                     />
                   </div>
                   <div className="form-group">
-                    <label className="form-label"><ImagePlus size={15} /> {"Add a damage photo (optional)"}</label>
-                    <p className="field-help">{"Upload a clear photo of the affected property or livelihood. JPG, PNG, or WebP up to 8 MB. The photo must match the selected disaster; unrelated images are rejected."}</p>
+                    <label className="form-label">{"Add a damage photo · optional"}</label>
+                    <p className="field-help">{"JPG, PNG or WebP, up to 8 MB. The photo must match the selected disaster."}</p>
                     {!damageImage ? (
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={handleImageChange}
-                        className="form-input"
-                      />
+                      <label className="upload-drop">
+                        <ImagePlus size={24} aria-hidden />
+                        <span><strong>{"Choose a photo"}</strong> {"from your device"}</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={handleImageChange}
+                          className="upload-drop-input"
+                        />
+                      </label>
                     ) : (
                       <div className="image-upload-preview">
                         <img src={imagePreview} alt={"Selected damage photo preview"} />
@@ -384,41 +488,11 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
               )}
 
               {inputMethod === 'manual' && (
-                <>
-                  <p className="form-label" style={{ marginBottom: 12 }}>{"Check all damages that apply to your situation:"}</p>
-                  <div className="checklist-grid">
-                    {MANUAL_CHECK_KEYS.map(({ id, label }) => (
-                      <label key={id} className="checklist-item">
-                        <input
-                          type="checkbox"
-                          checked={!!manualChecks[id]}
-                          onChange={(e) =>
-                            setManualChecks((prev) => ({ ...prev, [id]: e.target.checked }))
-                          }
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                  </div>
-                  <div className="form-group" style={{ marginTop: 20 }}>
-                    <label className="form-label">{"Estimated Total Damage in Pesos (₱):"}</label>
-                    <select
-                      className="form-select form-input-lg"
-                      value={costTier}
-                      onChange={(e) => setCostTier(e.target.value)}
-                    >
-                      {COST_TIERS.map((tier) => (
-                        <option key={tier.value} value={tier.value}>
-                          {tier.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </>
+                <ManualChecklist value={manualState} onChange={setManualState} />
               )}
 
               <details className="optional-details">
-                <summary>{"Applicant Full Name"} & {"Address (Purok, Barangay, City, Province)"} ({"optional"})</summary>
+                <summary>{"Applicant name and address"} · {"optional"}</summary>
                 <div className="form-grid" style={{ marginTop: 12 }}>
                   <div className="form-group">
                     <label className="form-label"><User size={15} /> {"Applicant Full Name"}</label>
@@ -446,8 +520,8 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
               </details>
 
               <div className="form-actions-row">
-                <button type="button" className="btn btn-secondary btn-lg" onClick={() => goStep(1)}>
-                  <ArrowLeft size={16} /> {"Back"}
+                <button type="button" className="btn btn-secondary btn-lg" onClick={() => setInputMethod(null)}>
+                  <ArrowLeft size={16} /> {"Change method"}
                 </button>
                 <button type="submit" disabled={loading} className="btn btn-primary btn-lg">
                   {loading ? '…' : "Assess Damage & Find Aid"}
@@ -469,64 +543,74 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
 
       {currentStep === 3 && result && (
         <div>
-          <div className="modern-card results-card">
-            <div className="results-header">
+          <div className="modern-card results-card report">
+            <header className="report-head">
               <div>
-                <span className="results-ref">REF: {result.id}</span>
-                <h2 className="card-heading-lg">{"Damage Assessment Summary"}</h2>
+                <p className="report-kicker">{"Damage assessment"}</p>
+                <h2 title={`Ref: ${result.id}`}>{"Assessment Summary"}</h2>
               </div>
               <span className={`badge ${getSeverityBadgeClass(result.severity_level)}`}>
                 {"Severity Level"}: {result.severity_level}
               </span>
-            </div>
+            </header>
 
-            <div className="results-metrics">
-              <div className="metric-box">
-                <span>{"Estimated Repair Cost"}</span>
-                <strong>
-                  ₱{result.estimated_cost_min?.toLocaleString()} – ₱{result.estimated_cost_max?.toLocaleString()}
-                </strong>
+            <dl className="report-figures">
+              <div className="report-figure report-figure--main">
+                <dt>{"Estimated repair cost"}</dt>
+                <dd>
+                  ₱{result.estimated_cost_min?.toLocaleString()}
+                  <span> – </span>
+                  ₱{result.estimated_cost_max?.toLocaleString()}
+                </dd>
               </div>
-              <div className="metric-box">
-                <span>{"Identified Damage Categories"}</span>
-                <div className="chip-row">
-                  {result.damage_categories?.map((cat, idx) => (
-                    <span key={idx} className="badge badge-agency">{cat}</span>
-                  ))}
-                </div>
+              <div className="report-figure">
+                <dt>{"Damage categories"}</dt>
+                <dd className="report-tags">
+                  {result.damage_categories?.length
+                    ? result.damage_categories.map((cat, idx) => <span key={idx}>{formatCategoryLabel(cat)}</span>)
+                    : <em>{"None identified"}</em>}
+                </dd>
               </div>
-            </div>
+            </dl>
 
-            <p className="results-summary">{result.damage_summary}</p>
+            <section className="report-section">
+              <h3>{"Summary"}</h3>
+              <p>{result.damage_summary}</p>
+            </section>
 
             {result.safety_precautions?.length > 0 && (
-              <ul className="safety-list">
-                {result.safety_precautions.map((item, idx) => (
-                  <li key={idx}>{item}</li>
-                ))}
-              </ul>
+              <section className="report-section">
+                <details className="report-safety">
+                  <summary>
+                    <h3>{"Safety precautions"}</h3>
+                    <span>{result.safety_precautions.length}</span>
+                  </summary>
+                  <ul>
+                    {result.safety_precautions.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </details>
+              </section>
             )}
 
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => goStep(2)}>
-              <ArrowLeft size={14} /> {"Back"}
-            </button>
-            <div className="form-actions-row" style={{ marginTop: 20 }}>
-              <button type="button" className="btn btn-secondary" onClick={onViewReliefOptions}>
-                {"Browse all aid options"}
+            <footer className="report-foot">
+              <button type="button" className="btn btn-secondary" onClick={() => goStep(2)}>
+                <ArrowLeft size={14} /> {"Back"}
               </button>
-              <button type="button" className="btn btn-primary" onClick={startAnotherAssessment}>
-                {"Do another assessment"}
-              </button>
-            </div>
+              <div className="report-foot-right">
+                <button type="button" className="btn btn-secondary" onClick={onViewReliefOptions}>
+                  {"Browse all aid options"}
+                </button>
+                <button type="button" className="btn btn-primary" onClick={startAnotherAssessment}>
+                  {"New assessment"}
+                </button>
+              </div>
+            </footer>
           </div>
 
           <div style={{ marginTop: 28 }}>
-            <h3 className="card-heading-lg">{"Preliminary assistance screening"}</h3>
-            <p className="card-subheading-lg">{"These program comparisons use the information in this assessment."}</p>
-            <p role="note" className="subsidy-screening-disclaimer">
-              {"This is preliminary screening, not an official eligibility determination. A program listed here does not guarantee approval. The screening may not account for every agency requirement. Verify current program details and requirements with the responsible agency."}
-            </p>
-
+            <h3 className="card-heading-lg" style={{ marginBottom: 8 }}>{"Aid programs you may qualify for"}</h3>
             {eligibility.state === 'empty' ? (
               <p className="field-help">{"No program screening results are available for this assessment."}</p>
             ) : (
@@ -536,49 +620,36 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
                     key={sub.id || `${sub.title || 'program'}-${index}`}
                     className={`subsidy-card subsidy-screening-card subsidy-screening-card--${sub.outcomeClass}`}
                   >
-                    <div>
-                      <span className={`subsidy-outcome subsidy-outcome--${sub.outcomeClass}`}>
-                        {SCREENING_OUTCOME_LABELS[sub.outcomeKey] || 'Status unavailable'}
-                      </span>
-                      <h4 style={{ fontSize: 17, fontWeight: 700, margin: '8px 0 6px' }}>
+                    <div className="program-card-body">
+                      <div className="program-card-top">
+                        <span className={`subsidy-outcome subsidy-outcome--${sub.outcomeClass}`}>
+                          {SCREENING_OUTCOME_LABELS[sub.outcomeKey] || 'Status unavailable'}
+                        </span>
+                        <span className="program-card-amount">
+                          {Number(sub.amount_display) > 0
+                            ? `₱${Number(sub.amount_display).toLocaleString()}`
+                            : "Amount varies"}
+                        </span>
+                      </div>
+                      <h4 className="program-card-title">
                         {sub.title || "Program title unavailable"}
                       </h4>
                       {sub.short_description && (
-                        <p style={{ fontSize: 14, color: 'var(--slate-600)', marginBottom: 10 }}>
-                          {sub.short_description}
-                        </p>
+                        <p className="program-card-desc">{stripPlanningEstimate(sub.short_description)}</p>
                       )}
-                      <div className="subsidy-amount">
-                        {Number(sub.amount_display) > 0
-                          ? `₱${Number(sub.amount_display).toLocaleString()}`
-                          : "Amount varies"}
-                      </div>
-                      <div className="subsidy-screening-details">
-                        <div>
-                          <strong>{"Why it appeared in screening"}</strong>
-                          {sub.reasons.length
-                            ? <ul>{sub.reasons.map((reason, reasonIndex) => <li key={reasonIndex}>{reason}</li>)}</ul>
-                            : <p>{"No details were returned for this section."}</p>}
-                        </div>
-                        <div>
-                          <strong>{"Information to review or provide"}</strong>
-                          {sub.missingInformation.length
-                            ? <ul>{sub.missingInformation.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul>
-                            : <p>{"No details were returned for this section."}</p>}
-                        </div>
-                        <div>
-                          <strong>{"Conditions and limitations"}</strong>
-                          {sub.restrictions.length
-                            ? <ul>{sub.restrictions.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul>
-                            : <p>{"No details were returned for this section."}</p>}
-                        </div>
-                      </div>
+                      <button
+                        type="button"
+                        className="program-card-more-btn"
+                        aria-haspopup="dialog"
+                        onClick={() => setDetailsProgram(sub)}
+                      >
+                        {"See why it matched and what to prepare"}
+                      </button>
                     </div>
                     {sub.outcomeKey !== 'noCurrentMatch' && (
                       <button
                         type="button"
-                        className="btn btn-primary"
-                        style={{ width: '100%', marginTop: 16 }}
+                        className="btn btn-primary program-card-cta"
                         onClick={() =>
                           onSelectSubsidyForApplication({
                             subsidy: sub,
@@ -598,6 +669,22 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
             )}
           </div>
         </div>
+      )}
+      {detailsProgram && (
+        <ProgramDetailsDialog
+          program={detailsProgram}
+          onClose={() => setDetailsProgram(null)}
+          onChoose={() => {
+            const program = detailsProgram;
+            setDetailsProgram(null);
+            onSelectSubsidyForApplication({
+              subsidy: program,
+              assessment: result,
+              applicant: formData,
+              returnTab: 'assessment'
+            });
+          }}
+        />
       )}
     </div>
   );

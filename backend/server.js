@@ -9,6 +9,9 @@ import applicationsRouter from './routes/applications.js';
 import aidRouter from './routes/aid.js';
 import subsidiesRouter from './routes/subsidies.js';
 import { isGeminiConfigured } from './services/aiService.js';
+import {
+  apiLimiter, requireSafeContentType, sanitizeRequestBody, securityHeaders
+} from './middleware/security.js';
 
 // Initialize SQLite database and import only verified subsidies if configured
 initDatabase();
@@ -17,13 +20,24 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:3000';
 
+// Behind a reverse proxy, set TRUST_PROXY (e.g. "1") so rate limits see the real client IP.
+if (process.env.TRUST_PROXY) {
+  const hops = Number(process.env.TRUST_PROXY);
+  app.set('trust proxy', Number.isInteger(hops) ? hops : process.env.TRUST_PROXY);
+}
+app.disable('x-powered-by');
+
 // Middleware
+app.use(securityHeaders);
 app.use(cors({
   origin: (origin, callback) => callback(null, !origin || origin === frontendOrigin),
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
 }));
-app.use(express.json());
+app.use('/api', apiLimiter);
+app.use(requireSafeContentType);
+app.use(express.json({ limit: '100kb' }));
+app.use(sanitizeRequestBody);
 
 // API Routes
 app.use('/api/auth', authRouter);
