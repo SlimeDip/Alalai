@@ -1,21 +1,42 @@
 services:
   - type: web
-    name: alalai
+    name: alalai-api
     runtime: node
     plan: starter
-    buildCommand: npm ci && npm ci --prefix backend && npm ci --prefix frontend && npm run build:frontend
+    rootDir: backend
+    buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /api/health
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DISASTER_RELIEF_DB_PATH
-        value: /var/data/disaster_relief.db
-      - key: TRUST_PROXY
-        value: "1"
-      - key: GEMINI_API_KEY
-        sync: false
     disk:
       name: alalai-data
       mountPath: /var/data
       sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: FRONTEND_ORIGIN
+        value: https://alalai.onrender.com
+      - key: DISASTER_RELIEF_DB_PATH
+        value: /var/data/disaster-relief.sqlite
+      - key: PRIVATE_DOCUMENTS_DIR
+        value: /var/data/private-documents
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: web
+    name: alalai
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://alalai-api.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
