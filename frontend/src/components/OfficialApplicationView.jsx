@@ -6,7 +6,10 @@ import {
   Edit3,
   Eye,
   Download,
-  ArrowLeft
+  ArrowLeft,
+  ZoomIn,
+  ZoomOut,
+  X
 } from 'lucide-react';
 import {
   saveBrowserApplication,
@@ -31,6 +34,9 @@ export default function OfficialApplicationView({
   backLabel,
 }) {
   const [activeView, setActiveView] = useState('editor'); // 'editor' | 'preview'
+  const [previewZoomed, setPreviewZoomed] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState(1);
+  const [previewScale, setPreviewScale] = useState(1);
   const [formData, setFormData] = useState(() => createApplicationFormData(initialData, user));
 
   const [saving, setSaving] = useState(false);
@@ -42,10 +48,59 @@ export default function OfficialApplicationView({
   const [catalog, setCatalog] = useState([]);
   const [catalogError, setCatalogError] = useState('');
   const feedbackRef = useRef(null);
+  const previewWrapperRef = useRef(null);
   // Fields the user typed into themselves; case auto-fill never overwrites these.
   const editedFieldsRef = useRef(new Set());
   const [autofillNotice, setAutofillNotice] = useState(null);
   const isAccountUser = Boolean(user && !user.isGuest);
+
+  useEffect(() => {
+    if (activeView !== 'preview') {
+      setPreviewZoomed(false);
+      setPreviewZoom(1);
+      return;
+    }
+
+    if (previewZoomed) return;
+
+    const updatePreviewScale = () => {
+      const wrapper = previewWrapperRef.current;
+      if (!wrapper || window.innerWidth > 640) {
+        setPreviewScale(1);
+        return;
+      }
+
+      const scale = Math.min(1, wrapper.clientWidth / 640);
+      setPreviewScale((currentScale) =>
+        Math.abs(currentScale - scale) < 0.001 ? currentScale : scale
+      );
+    };
+
+    updatePreviewScale();
+    window.addEventListener('resize', updatePreviewScale);
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(updatePreviewScale)
+      : null;
+    if (resizeObserver && previewWrapperRef.current) {
+      resizeObserver.observe(previewWrapperRef.current);
+    }
+
+    return () => {
+      window.removeEventListener('resize', updatePreviewScale);
+      resizeObserver?.disconnect();
+    };
+  }, [activeView, previewZoomed]);
+
+  useEffect(() => {
+    if (!previewZoomed) return;
+
+    const handlePreviewKeyDown = (event) => {
+      if (event.key === 'Escape') setPreviewZoomed(false);
+    };
+
+    window.addEventListener('keydown', handlePreviewKeyDown);
+    return () => window.removeEventListener('keydown', handlePreviewKeyDown);
+  }, [previewZoomed]);
 
   // Bring the result of Save / Print into view; the message sits at the top of the page, while
   // the buttons that trigger it are at the bottom, so it would otherwise go unnoticed.
@@ -749,8 +804,43 @@ export default function OfficialApplicationView({
           </div>
           )}
 
-          <div className="official-form-wrapper">
-            <div className="official-form-container">
+          <div
+            ref={previewWrapperRef}
+            className={`official-form-wrapper${activeView === 'preview' ? ' official-form-wrapper--preview' : ''}${previewZoomed ? ' official-form-wrapper--zoomed' : ''}`}
+            role={previewZoomed ? 'dialog' : undefined}
+            aria-modal={previewZoomed ? 'true' : undefined}
+            aria-label={previewZoomed ? 'Zoomable form preview' : undefined}
+          >
+            {previewZoomed && (
+              <div className="official-form-zoom-controls no-print" role="toolbar" aria-label="Form zoom controls">
+                <button
+                  type="button"
+                  aria-label="Zoom out"
+                  disabled={previewZoom <= 0.75}
+                  onClick={() => setPreviewZoom((zoom) => Math.max(0.75, Math.round((zoom - 0.25) * 100) / 100))}
+                ><ZoomOut size={18} /></button>
+                <span>{Math.round(previewZoom * 100)}%</span>
+                <button
+                  type="button"
+                  aria-label="Zoom in"
+                  disabled={previewZoom >= 2.5}
+                  onClick={() => setPreviewZoom((zoom) => Math.min(2.5, Math.round((zoom + 0.25) * 100) / 100))}
+                ><ZoomIn size={18} /></button>
+                <button
+                  type="button"
+                  aria-label="Close form preview"
+                  onClick={() => {
+                    setPreviewZoomed(false);
+                    setPreviewZoom(1);
+                  }}
+                ><X size={18} /></button>
+              </div>
+            )}
+
+            <div
+              className="official-form-container"
+              style={{ zoom: previewZoomed ? previewZoom : previewScale }}
+            >
               <div className="official-header">
                 <div className="official-republic">DISASTER RELIEF INTAKE SLIP</div>
                 <div className="official-dept" style={{ fontSize: '9pt', fontWeight: 600 }}>
@@ -931,6 +1021,19 @@ export default function OfficialApplicationView({
                 Alal<span>ai</span> Calamity Portal • {"Prepared by the user. Saving or printing this document does not submit it to any agency or confirm approval."}
               </div>
             </div>
+
+            {activeView === 'preview' && !previewZoomed && (
+              <button
+                type="button"
+                className="official-form-preview-open no-print"
+                onClick={() => {
+                  setPreviewZoom(1);
+                  setPreviewZoomed(true);
+                }}
+              >
+                <ZoomIn size={16} /> Zoom form
+              </button>
+            )}
           </div>
       </div>
     </div>
