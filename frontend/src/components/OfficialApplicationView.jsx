@@ -7,9 +7,6 @@ import {
   Eye,
   Download,
   ArrowLeft,
-  ZoomIn,
-  ZoomOut,
-  X
 } from 'lucide-react';
 import {
   saveBrowserApplication,
@@ -34,8 +31,6 @@ export default function OfficialApplicationView({
   backLabel,
 }) {
   const [activeView, setActiveView] = useState('editor'); // 'editor' | 'preview'
-  const [previewZoomed, setPreviewZoomed] = useState(false);
-  const [previewZoom, setPreviewZoom] = useState(1);
   const [previewScale, setPreviewScale] = useState(1);
   const [formData, setFormData] = useState(() => createApplicationFormData(initialData, user));
 
@@ -56,12 +51,9 @@ export default function OfficialApplicationView({
 
   useEffect(() => {
     if (activeView !== 'preview') {
-      setPreviewZoomed(false);
-      setPreviewZoom(1);
+      setPreviewScale(1);
       return;
     }
-
-    if (previewZoomed) return;
 
     const updatePreviewScale = () => {
       const wrapper = previewWrapperRef.current;
@@ -89,18 +81,7 @@ export default function OfficialApplicationView({
       window.removeEventListener('resize', updatePreviewScale);
       resizeObserver?.disconnect();
     };
-  }, [activeView, previewZoomed]);
-
-  useEffect(() => {
-    if (!previewZoomed) return;
-
-    const handlePreviewKeyDown = (event) => {
-      if (event.key === 'Escape') setPreviewZoomed(false);
-    };
-
-    window.addEventListener('keydown', handlePreviewKeyDown);
-    return () => window.removeEventListener('keydown', handlePreviewKeyDown);
-  }, [previewZoomed]);
+  }, [activeView]);
 
   // Bring the result of Save / Print into view; the message sits at the top of the page, while
   // the buttons that trigger it are at the bottom, so it would otherwise go unnoticed.
@@ -806,40 +787,11 @@ export default function OfficialApplicationView({
 
           <div
             ref={previewWrapperRef}
-            className={`official-form-wrapper${activeView === 'preview' ? ' official-form-wrapper--preview' : ''}${previewZoomed ? ' official-form-wrapper--zoomed' : ''}`}
-            role={previewZoomed ? 'dialog' : undefined}
-            aria-modal={previewZoomed ? 'true' : undefined}
-            aria-label={previewZoomed ? 'Zoomable form preview' : undefined}
+            className={`official-form-wrapper${activeView === 'preview' ? ' official-form-wrapper--preview' : ''}`}
           >
-            {previewZoomed && (
-              <div className="official-form-zoom-controls no-print" role="toolbar" aria-label="Form zoom controls">
-                <button
-                  type="button"
-                  aria-label="Zoom out"
-                  disabled={previewZoom <= 0.75}
-                  onClick={() => setPreviewZoom((zoom) => Math.max(0.75, Math.round((zoom - 0.25) * 100) / 100))}
-                ><ZoomOut size={18} /></button>
-                <span>{Math.round(previewZoom * 100)}%</span>
-                <button
-                  type="button"
-                  aria-label="Zoom in"
-                  disabled={previewZoom >= 2.5}
-                  onClick={() => setPreviewZoom((zoom) => Math.min(2.5, Math.round((zoom + 0.25) * 100) / 100))}
-                ><ZoomIn size={18} /></button>
-                <button
-                  type="button"
-                  aria-label="Close form preview"
-                  onClick={() => {
-                    setPreviewZoomed(false);
-                    setPreviewZoom(1);
-                  }}
-                ><X size={18} /></button>
-              </div>
-            )}
-
             <div
               className="official-form-container"
-              style={{ zoom: previewZoomed ? previewZoom : previewScale }}
+              style={{ zoom: previewScale }}
             >
               <div className="official-header">
                 <div className="official-republic">DISASTER RELIEF INTAKE SLIP</div>
@@ -1022,18 +974,6 @@ export default function OfficialApplicationView({
               </div>
             </div>
 
-            {activeView === 'preview' && !previewZoomed && (
-              <button
-                type="button"
-                className="official-form-preview-open no-print"
-                onClick={() => {
-                  setPreviewZoom(1);
-                  setPreviewZoomed(true);
-                }}
-              >
-                <ZoomIn size={16} /> Zoom form
-              </button>
-            )}
           </div>
       </div>
     </div>

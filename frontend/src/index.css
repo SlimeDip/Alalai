@@ -1183,14 +1183,6 @@ body {
   padding: 8px 0;
 }
 
-.official-form-preview-open {
-  display: none;
-}
-
-.official-form-zoom-controls {
-  display: none;
-}
-
 .official-form-container {
   background-color: #ffffff;
   border: 1.5pt solid #000000;
@@ -1339,8 +1331,8 @@ body {
 @media print {
   /* Force exact A4 dimensions and hide background chrome */
   html, body {
-    width: 210mm !important;
-    height: 297mm !important;
+    width: auto !important;
+    height: auto !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
@@ -1388,10 +1380,11 @@ body {
     margin: 0 auto !important;
     overflow: visible !important;
     zoom: 1 !important;
+    transform: none !important;
+    transform-origin: top left !important;
   }
 
-  .official-form-wrapper--preview,
-  .official-form-wrapper--zoomed {
+  .official-form-wrapper--preview {
     position: static !important;
     display: block !important;
     width: auto !important;
@@ -1400,6 +1393,12 @@ body {
     padding: 0 !important;
     border: 0 !important;
     background: transparent !important;
+  }
+
+  .intake-sheet-print-host {
+    width: 100% !important;
+    max-width: 190mm !important;
+    margin: 0 auto !important;
   }
 
   .official-table th, .official-table td {
@@ -2411,7 +2410,15 @@ html.dark .auth-sheet .auth-section { background: #292929; border-color: #404040
 /* The printable form is a paper document: never themed */
 .official-form-container,
 .official-form-container * { color-scheme: light; }
-.official-form-container { background-color: #ffffff; color: #000000; }
+.official-form-container {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  forced-color-adjust: none;
+}
+.official-form-container > :not(.official-section-title) {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
 .official-table th { background-color: #f8fafc; color: #000000; }
 .official-table td { background-color: #ffffff; color: #000000; }
 .official-attestation-box { background-color: #fafafa; color: #000000; }
@@ -2533,7 +2540,7 @@ html.dark .auth-sheet .auth-section { background: #292929; border-color: #404040
   .official-form-wrapper--preview {
     position: relative;
     display: flex;
-    justify-content: center;
+    justify-content: flex-start;
     width: 100%;
     overflow: hidden;
     padding: 0;
@@ -2546,90 +2553,6 @@ html.dark .auth-sheet .auth-section { background: #292929; border-color: #404040
     width: 640px;
     max-width: none;
     flex: none;
-  }
-
-  .official-form-preview-open {
-    position: absolute;
-    right: 8px;
-    bottom: 8px;
-    z-index: 1;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 40px;
-    padding: 8px 12px;
-    color: #ffffff;
-    background: #111827;
-    border: 1px solid #374151;
-    border-radius: 999px;
-    font: inherit;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-    box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
-  }
-
-  .official-form-wrapper--zoomed {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
-    width: 100vw;
-    height: 100vh;
-    height: 100dvh;
-    overflow: auto;
-    padding: 60px 8px 16px;
-    background: #171717;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .official-form-wrapper--zoomed .official-form-container {
-    width: 640px;
-    max-width: none;
-    margin: 0;
-  }
-
-  .official-form-zoom-controls {
-    position: fixed;
-    top: 8px;
-    left: 8px;
-    right: 8px;
-    z-index: 1001;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 44px;
-    padding: 4px 8px;
-    color: #f8fafc;
-    background: #242424;
-    border: 1px solid #525252;
-    border-radius: 10px;
-  }
-
-  .official-form-zoom-controls button {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 36px;
-    padding: 0;
-    color: inherit;
-    background: #303030;
-    border: 1px solid #525252;
-    border-radius: 7px;
-    cursor: pointer;
-  }
-
-  .official-form-zoom-controls button:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
-
-  .official-form-zoom-controls span {
-    min-width: 44px;
-    text-align: center;
-    font-size: 13px;
-    font-weight: 700;
   }
 
   .auth-sheet { max-height: calc(100dvh - 16px); }
