@@ -2983,7 +2983,7 @@ html.dark .auth-sheet .auth-section { background: #292929; border-color: #404040
 .report-tags em { font-size: 14px; color: var(--slate-500); }
 .report-section { padding: 20px 28px; border-bottom: 1px solid var(--slate-200); }
 .report-section h3 { margin: 0 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--slate-500); }
-.report-section p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--slate-800); max-width: 75ch; }
+.report-section p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--slate-800); }
 .report-safety summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
 .report-safety summary::-webkit-details-marker { display: none; }
 .report-safety summary h3 { margin: 0; }
@@ -3572,3 +3572,58 @@ html.dark .upload-drop:hover, html.dark .upload-drop:focus-within { border-color
   font-size: 0.9rem;
 }
 .autofill-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+
+.auth-password-wrap {
+  position: relative;
+}
+
+.auth-password-wrap input {
+  width: 100%;
+  padding-right: 46px;
+}
+
+.auth-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.auth-password-toggle:hover,
+.auth-password-toggle:focus-visible {
+  opacity: 1;
+}
+
+.program-dialog-text { margin: 0; font-size: 14px; line-height: 1.55; color: var(--slate-700); overflow-wrap: anywhere; }
+.program-dialog-source { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--primary); }
+.program-card-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px;
+  margin: 0 20px 20px;
+}
+.program-card-actions--info-only { grid-template-columns: 1fr; }
+.program-card-actions .program-card-info-btn,
+.program-card-actions .program-card-cta {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+}
+.program-card-info-btn {
+  font-size: 13px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

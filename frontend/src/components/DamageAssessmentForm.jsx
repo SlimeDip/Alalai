@@ -19,10 +19,11 @@ import {
   Sun,
   CloudFog,
   ImagePlus,
+  ExternalLink,
   X
 } from 'lucide-react';
 import { runDamageAssessment } from '../utils/assessmentApi';
-import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
+import { getAssessmentEligibilityModel, getCatalogProgramPresentation } from '../utils/subsidyPresentation';
 import LocationFields from './LocationFields';
 import ManualChecklist, { createManualState, getManualProblem, toManualPayload } from './ManualChecklist';
 
@@ -44,13 +45,22 @@ const SCREENING_OUTCOME_LABELS = {
   outcomeUnavailable: 'Not screened'
 };
 
-function ProgramDetailsDialog({ program, onClose, onChoose }) {
+function ProgramDetailsDialog({ program, view, onClose, onChoose }) {
   const closeRef = useRef(null);
-  const sections = [
-    ['Why it appeared in screening', program.reasons],
-    ['Information to review or provide', program.missingInformation],
-    ['Conditions and limitations', program.restrictions]
-  ].filter(([, items]) => items.length > 0);
+  const info = getCatalogProgramPresentation(program);
+  const description = stripPlanningEstimate(info.description || info.purpose);
+  const isInfoView = view === 'info';
+  const sections = (isInfoView
+    ? [
+      ['Requirements', info.requirements],
+      ['How to apply', info.applicationSteps]
+    ]
+    : [
+      ['Why it appeared in screening', program.reasons],
+      ['Information to review or provide', program.missingInformation],
+      ['Conditions and limitations', program.restrictions]
+    ]
+  ).filter(([, items]) => items.length > 0);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -83,6 +93,7 @@ function ProgramDetailsDialog({ program, onClose, onChoose }) {
               {SCREENING_OUTCOME_LABELS[program.outcomeKey] || 'Status unavailable'}
             </span>
             <h2 id="program-dialog-title">{program.title || 'Program title unavailable'}</h2>
+            {isInfoView && info.agency && <span className="field-help">{info.agency}</span>}
           </div>
           <button
             type="button"
@@ -96,13 +107,27 @@ function ProgramDetailsDialog({ program, onClose, onChoose }) {
         </div>
 
         <div className="program-dialog-body">
-          {sections.length === 0 && <p className="field-help">No details were returned for this program.</p>}
+          {sections.length === 0 && !(isInfoView && description) && <p className="field-help">No details were returned for this program.</p>}
+          {isInfoView && description && (
+            <div className="program-dialog-section">
+              <h3>About this program</h3>
+              <p className="program-dialog-text">{description}</p>
+            </div>
+          )}
           {sections.map(([label, items]) => (
             <div key={label} className="program-dialog-section">
               <h3>{label}</h3>
               <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
             </div>
           ))}
+          {isInfoView && info.sourceUrl && (
+            <div className="program-dialog-section">
+              <a href={info.sourceUrl} target="_blank" rel="noopener noreferrer" className="program-dialog-source">
+                Open program source or agency website <ExternalLink size={14} />
+              </a>
+              {info.lastReviewedOn && <p className="field-help">Last reviewed on {info.lastReviewedOn}</p>}
+            </div>
+          )}
         </div>
 
         <div className="program-dialog-actions">
@@ -121,6 +146,7 @@ function ProgramDetailsDialog({ program, onClose, onChoose }) {
 export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyForApplication, onViewReliefOptions }) {
   const [currentStep, setCurrentStep] = useState(1);
   const [detailsProgram, setDetailsProgram] = useState(null);
+  const [detailsView, setDetailsView] = useState('match');
   const [inputMethod, setInputMethod] = useState(null);
 
   const [formData, setFormData] = useState({
@@ -638,28 +664,38 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
                         type="button"
                         className="program-card-more-btn"
                         aria-haspopup="dialog"
-                        onClick={() => setDetailsProgram(sub)}
+                        onClick={() => { setDetailsView('match'); setDetailsProgram(sub); }}
                       >
                         {"See why it matched and what to prepare"}
                       </button>
                     </div>
-                    {sub.outcomeKey !== 'noCurrentMatch' && (
+                    <div className={`program-card-actions${sub.outcomeKey === 'noCurrentMatch' ? ' program-card-actions--info-only' : ''}`}>
                       <button
                         type="button"
-                        className="btn btn-primary program-card-cta"
-                        onClick={() =>
-                          onSelectSubsidyForApplication({
-                            subsidy: sub,
-                            assessment: result,
-                            applicant: formData,
-                            returnTab: 'assessment'
-                          })
-                        }
+                        className="btn btn-secondary program-card-info-btn"
+                        aria-haspopup="dialog"
+                        onClick={() => { setDetailsView('info'); setDetailsProgram(sub); }}
                       >
-                        {"Choose This Program"}
-                        <ArrowRight size={15} />
+                        {"More info"}
                       </button>
-                    )}
+                      {sub.outcomeKey !== 'noCurrentMatch' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary program-card-cta"
+                          onClick={() =>
+                            onSelectSubsidyForApplication({
+                              subsidy: sub,
+                              assessment: result,
+                              applicant: formData,
+                              returnTab: 'assessment'
+                            })
+                          }
+                        >
+                          {"Choose This Program"}
+                          <ArrowRight size={15} />
+                        </button>
+                      )}
+                    </div>
                   </article>
                 ))}
               </div>
@@ -670,6 +706,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
       {detailsProgram && (
         <ProgramDetailsDialog
           program={detailsProgram}
+          view={detailsView}
           onClose={() => setDetailsProgram(null)}
           onChoose={() => {
             const program = detailsProgram;
