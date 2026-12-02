@@ -113,8 +113,10 @@ are stored privately in Firebase Storage and served through authenticated API
 routes. Signing in with a Google or email account transfers the guest's saved
 records after verifying both sessions.
 
-The backend service account needs permission to read and write Cloud Firestore
-and Firebase Storage. Browser clients do not access either database directly;
+The backend service account needs the **Cloud Datastore User**
+(`roles/datastore.user`) role on the Firebase project to read and write Cloud
+Firestore, plus permission to write Firebase Storage objects. Browser clients
+do not access either database directly;
 keep the Admin credential private. Since the backend uses the Admin SDK,
 Firestore and Storage Security Rules can deny direct client access:
 

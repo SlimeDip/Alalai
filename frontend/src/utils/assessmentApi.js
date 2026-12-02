@@ -33,6 +33,9 @@ export async function runDamageAssessment(formPayload) {
 
   const error = new Error(payload.error || 'The damage assessment could not be completed.');
   error.code = payload.code || 'ASSESSMENT_FAILED';
+  error.firebaseCode = payload.firebaseCode;
+  error.stage = payload.stage;
+  error.diagnosticCode = payload.diagnosticCode;
   error.isRelevanceError = error.code === 'IRRELEVANT_IMAGE';
   throw error;
 }

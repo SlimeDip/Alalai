@@ -88,6 +88,7 @@ export async function analyzeDisasterDamage({
       }
       const unavailable = new Error('The AI damage analysis service is temporarily unavailable. Please try again in a few moments, or use the Manual Checklist method instead.');
       unavailable.code = 'AI_UNAVAILABLE';
+      unavailable.providerCode = err.code || err.status || err.error?.code || 'unknown';
       unavailable.cause = err;
       throw unavailable;
     }

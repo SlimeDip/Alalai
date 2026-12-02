@@ -149,9 +149,17 @@ function parseJsonField(value) {
   }
 }
 
+function isFirestorePermissionDenied(error) {
+  return error?.code === 7
+    || String(error?.code) === '7'
+    || String(error?.code).toLowerCase() === 'permission-denied'
+    || String(error?.code).toUpperCase() === 'PERMISSION_DENIED';
+}
+
 // Run damage assessment and save the result to Firestore. Manual checklist submissions are scored
 // by deterministic rules; only the AI Smart Assistant path calls Gemini.
 router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (req, res) => {
+  let stage = 'request-validation';
   try {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       return res.status(400).json({
@@ -267,6 +275,7 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
 
     const location = [barangay, cityMunicipality, province].filter(Boolean).join(', ') || 'Philippines';
 
+    stage = 'damage-analysis';
     const assessmentResult = isManual
       ? buildManualAssessment({ disasterType, ...manualInput })
       : await analyzeDisasterDamage({
@@ -277,6 +286,7 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
         image: req.file
       });
     const assessmentId = 'CASE-' + crypto.randomUUID();
+    stage = 'assessment-result-validation';
     const damageCategories = assessmentResult.damage_categories || [];
     const lossCategories = damageCategories.length ? damageCategories : ['general'];
     const estimatedCostMin = Number(assessmentResult.estimated_cost_min) || 0;
@@ -319,15 +329,28 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
     }));
 
     let imageStoragePath = null;
-    try {
-      if (req.file) {
+    stage = 'firebase-storage';
+    if (req.file) {
+      stage = 'firestore-save';
+      try {
         imageStoragePath = await uploadPrivateImage({
           ownerUid: req.firebaseUid,
           folder: 'case-images',
           recordId: assessmentId,
           file: req.file
         });
+      } catch (error) {
+        console.error('Unable to save recovery case image to Firebase Storage:', error);
+        return res.status(503).json({
+          success: false,
+          code: 'FIREBASE_STORAGE_SAVE_FAILED',
+          firebaseCode: error.code || 'unknown',
+          error: 'The analysis could not save its photo to Firebase Storage. Check the backend Storage bucket configuration.'
+        });
       }
+    }
+
+    try {
       await saveRecoveryCase({
         case_id: assessmentId,
         owner_uid: req.firebaseUid,
@@ -370,10 +393,14 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
         }
       }
       console.error('Unable to save recovery case to Firestore:', error);
+      const permissionDenied = isFirestorePermissionDenied(error);
       return res.status(503).json({
         success: false,
         code: 'FIRESTORE_UNAVAILABLE',
-        error: 'Your case could not be saved to Firebase. Please try again.'
+        firebaseCode: error.code || 'unknown',
+        error: permissionDenied
+          ? 'Firestore denied the write. Grant the Render backend service account the Cloud Datastore User role (roles/datastore.user) in the Firebase project IAM settings.'
+          : 'Your case could not be saved to Firebase. Please try again.'
       });
     }
 
@@ -400,6 +427,7 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
       return res.status(422).json({
         success: false,
         code: error.code,
+        diagnosticCode: error.providerCode,
         reason: error.reason,
         error: error.message
       });
@@ -411,7 +439,13 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
       return res.status(400).json({ success: false, code: error.code, error: error.message });
     }
     console.error('Error conducting assessment:', error);
-    res.status(500).json({ success: false, code: 'SERVER_ERROR', error: 'An unexpected error occurred while processing your damage assessment. Please try again.' });
+    return res.status(500).json({
+      success: false,
+      code: 'ASSESSMENT_PROCESSING_FAILED',
+      stage,
+      diagnosticCode: error.code || error.name || 'unknown',
+      error: `The assessment failed during ${stage.replaceAll('-', ' ')}. Please retry, or use the Manual Checklist if the AI analysis failed.`
+    });
   }
 });
 

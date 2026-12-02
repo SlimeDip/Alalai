@@ -10,7 +10,11 @@ const imageTypes = new Map([
 
 async function getStorageBucket() {
   const bucketName = process.env.FIREBASE_STORAGE_BUCKET;
-  if (!bucketName) throw new Error('FIREBASE_STORAGE_BUCKET is required for private image storage.');
+  if (!bucketName) {
+    const error = new Error('FIREBASE_STORAGE_BUCKET is required for private image storage.');
+    error.code = 'FIREBASE_STORAGE_BUCKET_MISSING';
+    throw error;
+  }
   const { getStorage } = await import('firebase-admin/storage');
   return getStorage(getFirebaseAdminApp()).bucket(bucketName);
 }

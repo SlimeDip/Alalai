@@ -428,13 +428,20 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
       } else if (err.code === 'IRRELEVANT_IMAGE' || err.isRelevanceError) {
         setErrorMsg("The uploaded image does not appear to show disaster-related damage. Please upload a clear photo of the affected property or area.");
       } else if (err.code === 'AI_UNAVAILABLE') {
-        setErrorMsg("The AI damage analysis service is temporarily unavailable. Please try again in a few moments, or use the Manual Checklist method instead.");
+        const diagnostic = err.diagnosticCode ? ` (provider code: ${err.diagnosticCode})` : '';
+        setErrorMsg(`The AI damage analysis service is temporarily unavailable. Please try again in a few moments, or use the Manual Checklist method instead.${diagnostic}`);
       } else if (err.code === 'INVALID_MANUAL_ASSESSMENT') {
         setErrorMsg(err.message);
       } else if (err.code === 'MISSING_ANALYSIS_INPUT') {
         setErrorMsg("Please provide a damage description, a damage photo, or both before running the analysis.");
       } else {
-        setErrorMsg("An unexpected error occurred while analyzing your submission. Please check your internet connection and try again.");
+        const diagnostics = [
+          err.stage && `stage: ${err.stage}`,
+          err.firebaseCode && `Firebase: ${err.firebaseCode}`,
+          err.diagnosticCode && `code: ${err.diagnosticCode}`
+        ].filter(Boolean);
+        const diagnostic = diagnostics.length ? ` (${diagnostics.join(', ')})` : '';
+        setErrorMsg(`${err.message || 'The assessment could not be completed.'}${diagnostic}`);
       }
     } finally {
       setLoading(false);
