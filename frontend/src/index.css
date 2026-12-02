@@ -490,18 +490,6 @@ body {
 }
 
 /* STEPPER WIZARD */
-.assessment-draft-status {
-  margin: 0 0 12px;
-  padding: 9px 12px;
-  border-radius: var(--radius-md);
-  background: var(--slate-50);
-  color: var(--slate-600);
-  font-size: 13px;
-}
-.assessment-draft-status--error {
-  color: #9f1239;
-  background: #fff1f2;
-}
 .wizard-stepper {
   display: flex;
   justify-content: space-between;

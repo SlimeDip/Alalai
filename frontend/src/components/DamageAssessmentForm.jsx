@@ -173,16 +173,12 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   const [damageImage, setDamageImage] = useState(null);
   const [imagePreview, setImagePreview] = useState('');
   const [draftReady, setDraftReady] = useState(false);
-  const [draftStatus, setDraftStatus] = useState('loading');
-  const [draftError, setDraftError] = useState('');
   const draftSaveVersion = useRef(0);
   const draftSaveChainRef = useRef(Promise.resolve());
 
   useEffect(() => {
     let cancelled = false;
     setDraftReady(false);
-    setDraftStatus('loading');
-    setDraftError('');
 
     const restoreDraft = async () => {
       try {
@@ -196,13 +192,11 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
         }
         if (!cancelled) {
           setDraftReady(true);
-          setDraftStatus('saved');
         }
       } catch (error) {
         if (!cancelled) {
           setDraftReady(true);
-          setDraftStatus('error');
-          setDraftError(error.message);
+          console.error('Unable to restore assessment draft:', error);
         }
       }
     };
@@ -219,20 +213,11 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     const version = ++draftSaveVersion.current;
     const snapshot = { currentStep, inputMethod, formData, manualState };
     const timer = window.setTimeout(() => {
-      setDraftStatus('saving');
-      setDraftError('');
       const save = draftSaveChainRef.current
         .catch(() => {})
         .then(() => saveAssessmentDraft(snapshot))
-        .then(() => {
-          if (version === draftSaveVersion.current) setDraftStatus('saved');
-        })
         .catch((error) => {
-          if (version === draftSaveVersion.current) {
-            const detail = error.firebaseCode ? ` (${error.firebaseCode})` : '';
-            setDraftStatus('error');
-            setDraftError(`${error.message}${detail}`);
-          }
+          if (version === draftSaveVersion.current) console.error('Unable to save assessment draft:', error);
         });
       draftSaveChainRef.current = save;
     }, 600);
@@ -351,14 +336,10 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
         damageImage: isManual ? null : damageImage
       });
       setResult(assessment);
-      setDraftStatus('saving');
       try {
         await deleteAssessmentDraft();
-        setDraftStatus('saved');
-        setDraftError('');
       } catch (draftCleanupError) {
-        setDraftStatus('error');
-        setDraftError(`Assessment saved, but draft cleanup failed: ${draftCleanupError.message}`);
+        console.error('Assessment saved, but draft cleanup failed:', draftCleanupError);
       }
       goStep(3);
     } catch (err) {
@@ -428,15 +409,6 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             </button>
           </div>
         </div>
-      )}
-
-      {user && !user.isGuest && currentStep < 3 && (
-        <p className={`assessment-draft-status assessment-draft-status--${draftStatus}`} role="status">
-          {draftStatus === 'loading' && 'Loading your saved progress…'}
-          {draftStatus === 'saving' && 'Saving your progress to Firebase…'}
-          {draftStatus === 'saved' && 'Progress saved to your Firebase account.'}
-          {draftStatus === 'error' && `Progress sync issue: ${draftError}`}
-        </p>
       )}
 
       <div className="wizard-stepper no-print">
