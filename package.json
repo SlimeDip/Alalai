@@ -21,8 +21,5 @@
     "sqlite"
   ],
   "author": "WebSysGroup12",
-  "license": "ISC",
-  "dependencies": {
-    "firebase": "^13.4.0"
-  }
+  "license": "ISC"
 }

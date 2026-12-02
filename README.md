@@ -87,10 +87,12 @@ VITE_FIREBASE_APP_ID=your-firebase-web-app-id
 ```
 
 Vite reads the `VITE_FIREBASE_*` values from the same root `.env`; the backend
-uses `FIREBASE_PROJECT_ID` and the Firebase Admin service-account file. Keep
-service-account credentials private and never commit `.env` files. The
-Firebase web config is public client configuration; it is not a substitute for
-backend token verification.
+uses `FIREBASE_PROJECT_ID` and the Firebase Admin service-account file.
+`GOOGLE_APPLICATION_CREDENTIALS` accepts an absolute path or a path relative
+to the repository root. Store the service-account file outside the repository,
+keep it private, and never commit `.env` files. The Firebase web config is
+public client configuration; it is not a substitute for backend token
+verification.
 
 Firebase manages passwords and sign-in sessions. The API still verifies each
 Firebase ID token and enforces account ownership for private records. Legacy
@@ -139,9 +141,10 @@ the same origin, and checks `/api/health`.
 1. Push the repository to GitHub.
 2. In Render, choose **New → Blueprint**, connect the repository, and apply the
    `render.yaml` configuration.
-3. Add the Gemini API key, Firebase project ID and Firebase Admin service
-   account JSON when Render prompts for those values. Add the Firebase web
-   app settings for the static site's `VITE_FIREBASE_*` variables.
+3. Add the Gemini API key, Firebase project ID, and the complete Firebase
+   Admin service-account JSON as `FIREBASE_SERVICE_ACCOUNT` when Render prompts
+   for those values. Add the Firebase web app settings for the static site's
+   `VITE_FIREBASE_*` variables.
 4. Add the deployed frontend hostname to Firebase Authentication's authorized
    domains.
 5. Wait for the deploy, then open the service's `onrender.com` URL.
