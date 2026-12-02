@@ -33,6 +33,7 @@ export default function App() {
   const [user, setUser] = useState({ isGuest: true, name: 'Guest' });
   const [authModalMode, setAuthModalMode] = useState('signin');
   const profileLoadRequest = useRef(0);
+  const verificationSentFor = useRef('');
 
   const [selectedApplicationData, setSelectedApplicationData] = useState(null);
   const [applicationFormVersion, setApplicationFormVersion] = useState(0);
@@ -87,16 +88,25 @@ export default function App() {
       throw new Error('Firebase is not configured. Add the VITE_FIREBASE_* settings and restart the app.');
     }
 
+    const email = credentials.email.trim();
+    const existingSignup = mode === 'signup'
+      && auth.currentUser?.email?.toLowerCase() === email.toLowerCase();
     try {
       if (mode === 'signup') {
-        const result = await createUserWithEmailAndPassword(auth, credentials.email.trim(), credentials.password);
-        const firebaseUser = result.user;
-        const displayName = [credentials.firstName, credentials.middleName, credentials.lastName]
-          .filter(Boolean).join(' ');
-        await updateProfile(firebaseUser, { displayName });
-        await sendEmailVerification(firebaseUser);
+        let firebaseUser = auth.currentUser;
+        if (!existingSignup) {
+          const result = await createUserWithEmailAndPassword(auth, email, credentials.password);
+          firebaseUser = result.user;
+          const displayName = [credentials.firstName, credentials.middleName, credentials.lastName]
+            .filter(Boolean).join(' ');
+          await updateProfile(firebaseUser, { displayName });
+        }
+        if (!firebaseUser.emailVerified && verificationSentFor.current !== firebaseUser.uid) {
+          await sendEmailVerification(firebaseUser);
+          verificationSentFor.current = firebaseUser.uid;
+        }
       } else {
-        await signInWithEmailAndPassword(auth, credentials.email.trim(), credentials.password);
+        await signInWithEmailAndPassword(auth, email, credentials.password);
       }
     } catch (error) {
       const messages = {
@@ -104,7 +114,9 @@ export default function App() {
         'auth/invalid-credential': 'Email or password is incorrect.',
         'auth/invalid-email': 'Enter a valid email address.',
         'auth/operation-not-allowed': 'Email/password sign-in is disabled in Firebase Authentication settings.',
+        'auth/network-request-failed': 'Could not reach Firebase. Check your internet connection and try again.',
         'auth/too-many-requests': 'Too many attempts. Please wait a while and try again.',
+        'auth/user-disabled': 'This Firebase account has been disabled.',
         'auth/weak-password': 'Firebase rejected that password. Choose a stronger password.'
       };
       throw new Error(messages[error.code] || error.message || 'Unable to authenticate with Firebase.');
