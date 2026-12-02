@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  calculateAge,
   createApplicationFormData,
   getApplicationDocuments,
   getAttachmentChecklist
@@ -96,10 +97,24 @@ test('a saved profile with zero children fills the form as text, not a number', 
   assert.equal(createApplicationFormData(null, { isGuest: true }).children_count, '0');
 });
 
-test('a saved profile birthday fills a new application unless the applicant has an explicit birthday', () => {
+test('a saved profile birthday and age fill a new application unless applicant values are explicit', () => {
   const profile = { birthDate: '1990-04-03' };
-  assert.equal(createApplicationFormData(null, profile).birth_date, '1990-04-03');
+  const form = createApplicationFormData(null, profile);
+  assert.equal(form.birth_date, '1990-04-03');
+  assert.equal(form.applicant_age, calculateAge('1990-04-03'));
   assert.equal(createApplicationFormData({
-    applicant: { birthDate: '1985-06-07' }
+    applicant: { birthDate: '1985-06-07', applicantAge: 41 }
   }, profile).birth_date, '1985-06-07');
+  assert.equal(createApplicationFormData({
+    applicant: { birthDate: '1985-06-07', applicantAge: 41 }
+  }, profile).applicant_age, 41);
+});
+
+test('age calculation respects whether the birthday has occurred this year', () => {
+  const beforeBirthday = new Date(2026, 3, 2);
+  const onBirthday = new Date(2026, 3, 3);
+
+  assert.equal(calculateAge('1990-04-03', beforeBirthday), 35);
+  assert.equal(calculateAge('1990-04-03', onBirthday), 36);
+  assert.equal(calculateAge('not-a-date', onBirthday), '');
 });

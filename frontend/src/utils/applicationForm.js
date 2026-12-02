@@ -14,6 +14,25 @@ function parseSubsidies(value) {
   }
 }
 
+export function calculateAge(birthDate, today = new Date()) {
+  if (typeof birthDate !== 'string') return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate);
+  if (!match) return '';
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth[month - 1]) return '';
+
+  let age = today.getFullYear() - year;
+  if (today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) {
+    age -= 1;
+  }
+  return age >= 0 ? age : '';
+}
+
 export function createApplicationFormData(initialData, user) {
   const record = initialData?.fullRecord || {};
   const applicant = initialData?.applicant || record;
@@ -22,6 +41,7 @@ export function createApplicationFormData(initialData, user) {
   const subsidy = initialData?.subsidy || {};
   const savedSubsidies = parseSubsidies(record.applied_subsidies);
   const selectedCaseId = firstValue(initialData?.caseId, record.case_id);
+  const birthDate = firstValue(applicant.birthDate, applicant.birth_date, profile.birthDate, '');
 
   return {
     id: firstValue(record.id, record.application_id, ''),
@@ -35,8 +55,12 @@ export function createApplicationFormData(initialData, user) {
       profile.name,
       ''
     ),
-    applicant_age: firstValue(applicant.applicantAge, applicant.applicant_age, ''),
-    birth_date: firstValue(applicant.birthDate, applicant.birth_date, profile.birthDate, ''),
+    applicant_age: firstValue(
+      applicant.applicantAge,
+      applicant.applicant_age,
+      calculateAge(birthDate)
+    ),
+    birth_date: birthDate,
     sex: firstValue(applicant.sex, profile.sex, ''),
     civil_status: firstValue(
       applicant.civilStatus,

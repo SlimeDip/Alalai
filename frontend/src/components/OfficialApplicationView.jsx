@@ -17,7 +17,12 @@ import {
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
 import { fetchSubsidyCatalog } from '../utils/subsidyApi';
 import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
-import { applyCaseAutofill, createApplicationFormData, getCaseAutofillValues } from '../utils/applicationForm';
+import {
+  applyCaseAutofill,
+  calculateAge,
+  createApplicationFormData,
+  getCaseAutofillValues
+} from '../utils/applicationForm';
 import LocationFields from './LocationFields';
 
 const PROGRAM_REQUIRED_MESSAGE = 'Choose the aid program this application is for.';
@@ -190,9 +195,7 @@ export default function OfficialApplicationView({
     setFormData((prev) => ({
       ...prev,
       [name]: type === 'checkbox' ? checked : value,
-      ...(name === 'birth_date' && value
-        ? { applicant_age: Math.max(0, Math.floor((Date.now() - new Date(`${value}T00:00:00`).getTime()) / 31557600000)) }
-        : {}),
+      ...(name === 'birth_date' ? { applicant_age: calculateAge(value) } : {}),
       ...(name === 'civil_status' && value.includes('Single')
         ? { spouse_name: 'N/A', children_count: 'N/A' }
         : {})
