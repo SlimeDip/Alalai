@@ -57,35 +57,6 @@ export async function fetchOwnedRecoveryCases() {
   return cases;
 }
 
-export async function fetchAssessmentDraft() {
-  const response = await apiFetch('/api/assessment-drafts/current');
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || !result.success) {
-    throw new Error(result.error || 'Unable to load your assessment draft.');
-  }
-  return result.data;
-}
-
-export async function saveAssessmentDraft(draft) {
-  const response = await apiFetch('/api/assessment-drafts/current', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(draft)
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || !result.success) {
-    const error = new Error(result.error || 'Unable to save your assessment draft.');
-    error.code = result.code;
-    error.firebaseCode = result.firebaseCode;
-    throw error;
-  }
-  return result.data;
-}
-
-export async function deleteAssessmentDraft() {
-  await caseRequest('/api/assessment-drafts/current', { method: 'DELETE' });
-}
-
 async function caseRequest(path, options = {}) {
   const response = await apiFetch(path, {
     ...options,

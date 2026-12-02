@@ -22,12 +22,7 @@ import {
   ExternalLink,
   X
 } from 'lucide-react';
-import {
-  deleteAssessmentDraft,
-  fetchAssessmentDraft,
-  runDamageAssessment,
-  saveAssessmentDraft
-} from '../utils/assessmentApi';
+import { runDamageAssessment } from '../utils/assessmentApi';
 import { getAssessmentEligibilityModel, getCatalogProgramPresentation } from '../utils/subsidyPresentation';
 import LocationFields from './LocationFields';
 import ManualChecklist, { createManualState, getManualProblem, toManualPayload } from './ManualChecklist';
@@ -172,57 +167,6 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   const [errorMsg, setErrorMsg] = useState('');
   const [damageImage, setDamageImage] = useState(null);
   const [imagePreview, setImagePreview] = useState('');
-  const [draftReady, setDraftReady] = useState(false);
-  const draftSaveVersion = useRef(0);
-  const draftSaveChainRef = useRef(Promise.resolve());
-
-  useEffect(() => {
-    let cancelled = false;
-    setDraftReady(false);
-
-    const restoreDraft = async () => {
-      try {
-        const draft = await fetchAssessmentDraft();
-        if (cancelled) return;
-        if (draft) {
-          setFormData(draft.formData);
-          setManualState(draft.manualState || createManualState());
-          setCurrentStep(draft.currentStep);
-          setInputMethod(draft.inputMethod);
-        }
-        if (!cancelled) {
-          setDraftReady(true);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setDraftReady(true);
-          console.error('Unable to restore assessment draft:', error);
-        }
-      }
-    };
-
-    restoreDraft();
-    return () => {
-      cancelled = true;
-      draftSaveVersion.current += 1;
-    };
-  }, [user?.id, user?.isGuest]);
-
-  useEffect(() => {
-    if (!draftReady || result || currentStep > 2) return undefined;
-    const version = ++draftSaveVersion.current;
-    const snapshot = { currentStep, inputMethod, formData, manualState };
-    const timer = window.setTimeout(() => {
-      const save = draftSaveChainRef.current
-        .catch(() => {})
-        .then(() => saveAssessmentDraft(snapshot))
-        .catch((error) => {
-          if (version === draftSaveVersion.current) console.error('Unable to save assessment draft:', error);
-        });
-      draftSaveChainRef.current = save;
-    }, 600);
-    return () => window.clearTimeout(timer);
-  }, [currentStep, draftReady, formData, inputMethod, manualState, result]);
 
   useEffect(() => {
     if (user && !user.isGuest) {
@@ -314,7 +258,6 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     setLoading(true);
     setErrorMsg('');
     try {
-      await draftSaveChainRef.current.catch(() => {});
       const isManual = inputMethod === 'manual';
       const assessmentPayload = isManual
         ? {
@@ -336,11 +279,6 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
         damageImage: isManual ? null : damageImage
       });
       setResult(assessment);
-      try {
-        await deleteAssessmentDraft();
-      } catch (draftCleanupError) {
-        console.error('Assessment saved, but draft cleanup failed:', draftCleanupError);
-      }
       goStep(3);
     } catch (err) {
       console.error(err);

@@ -105,11 +105,11 @@ the email address; signing up with an existing email sends a verification
 message before the account can be linked.
 
 Guest sessions use Firebase Anonymous Authentication. Recovery cases, profiles,
-applications, aid ledger entries, and assessment drafts are saved to Cloud
-Firestore under the verified Firebase UID. Photos attached to AI assessments
-are sent to Gemini for analysis and are not saved with the draft or case.
-Signing in with a Google or email account transfers the guest's saved records
-after verifying both sessions.
+applications, and aid ledger entries are saved to Cloud Firestore under the
+verified Firebase UID. Damage assessment form progress is not saved. Photos
+attached to AI assessments are sent to Gemini for analysis and are not saved
+with the case. Signing in with a Google or email account transfers the guest's
+saved records after verifying both sessions.
 
 The backend service account needs the **Cloud Datastore User**
 (`roles/datastore.user`) role on the Firebase project to read and write Cloud

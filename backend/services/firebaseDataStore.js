@@ -1,7 +1,7 @@
 import { getFirestoreDatabase } from './recoveryCaseStore.js';
 
 const testCollections = new Map();
-const transferableCollections = ['applications', 'aidLedger', 'assessmentDrafts'];
+const transferableCollections = ['applications', 'aidLedger'];
 
 function testCollection(name) {
   if (!testCollections.has(name)) testCollections.set(name, new Map());
