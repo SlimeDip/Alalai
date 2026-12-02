@@ -95,3 +95,11 @@ test('a saved profile with zero children fills the form as text, not a number', 
 
   assert.equal(createApplicationFormData(null, { isGuest: true }).children_count, '0');
 });
+
+test('a saved profile birthday fills a new application unless the applicant has an explicit birthday', () => {
+  const profile = { birthDate: '1990-04-03' };
+  assert.equal(createApplicationFormData(null, profile).birth_date, '1990-04-03');
+  assert.equal(createApplicationFormData({
+    applicant: { birthDate: '1985-06-07' }
+  }, profile).birth_date, '1985-06-07');
+});

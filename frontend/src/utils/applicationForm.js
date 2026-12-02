@@ -36,7 +36,7 @@ export function createApplicationFormData(initialData, user) {
       ''
     ),
     applicant_age: firstValue(applicant.applicantAge, applicant.applicant_age, ''),
-    birth_date: firstValue(applicant.birthDate, applicant.birth_date, ''),
+    birth_date: firstValue(applicant.birthDate, applicant.birth_date, profile.birthDate, ''),
     sex: firstValue(applicant.sex, profile.sex, ''),
     civil_status: firstValue(
       applicant.civilStatus,
