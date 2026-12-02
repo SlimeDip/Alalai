@@ -232,7 +232,7 @@ function Recommendations({ programs, applications, caseId, onApply, onOpenApplic
   );
 }
 
-function DeleteCaseDialog({ recoveryCase, caseTitle, csrfToken, onCancel, onDeleted }) {
+function DeleteCaseDialog({ recoveryCase, caseTitle, onCancel, onDeleted }) {
   const [impact, setImpact] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -262,7 +262,7 @@ function DeleteCaseDialog({ recoveryCase, caseTitle, csrfToken, onCancel, onDele
     setDeleting(true);
     setDeleteError('');
     try {
-      await deleteRecoveryCase(recoveryCase.case_id, csrfToken);
+      await deleteRecoveryCase(recoveryCase.case_id);
       onDeleted(recoveryCase.case_id);
     } catch (error) {
       setDeleteError(error.message);
@@ -338,7 +338,6 @@ function CaseDetail({
   onApplyToProgram,
   onOpenApplication,
   onNavigateToWorkflow,
-  csrfToken,
   onDeleted
 }) {
   const detail = getRecoveryCaseDetailModel(recoveryCase);
@@ -477,7 +476,6 @@ function CaseDetail({
         <DeleteCaseDialog
           recoveryCase={recoveryCase}
           caseTitle={title}
-          csrfToken={csrfToken}
           onCancel={() => setConfirmingDelete(false)}
           onDeleted={onDeleted}
         />
@@ -620,7 +618,6 @@ function CaseDetail({
 
 export default function RecoveryCaseWorkspace({
   user,
-  csrfToken,
   initialCaseId = '',
   onOpenLogin,
   onStartAssessment,
@@ -803,7 +800,6 @@ export default function RecoveryCaseWorkspace({
               onApplyToProgram={onApplyToProgram}
               onOpenApplication={onOpenApplication}
               onNavigateToWorkflow={onNavigateToWorkflow}
-              csrfToken={csrfToken}
               onDeleted={handleCaseDeleted}
             />
           ) : (

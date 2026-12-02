@@ -25,8 +25,7 @@ import {
 
 export default function SavedApplicationsList({
   onSelectApplication,
-  user,
-  csrfToken
+  user
 }) {
   const [accountApplications, setAccountApplications] = useState([]);
   const [browserApplications, setBrowserApplications] = useState(() => readSavedApplications());
@@ -51,7 +50,7 @@ export default function SavedApplicationsList({
     setError('');
     try {
       // Browser-only records move into the account automatically.
-      const moved = await migrateBrowserApplications(csrfToken);
+      const moved = await migrateBrowserApplications();
       setBrowserApplications(readSavedApplications());
       if (moved.migrated > 0) {
         setNotice(`${moved.migrated} browser-only ${moved.migrated === 1 ? 'record was' : 'records were'} moved to your account.`);
@@ -62,7 +61,7 @@ export default function SavedApplicationsList({
     } finally {
       setLoading(false);
     }
-  }, [isAccountUser, csrfToken]);
+  }, [isAccountUser]);
 
   useEffect(() => {
     refresh();
@@ -73,7 +72,7 @@ export default function SavedApplicationsList({
     setError('');
     try {
       if (accountBacked) {
-        await deleteAccountApplication(item.id, csrfToken);
+        await deleteAccountApplication(item.id);
         setAccountApplications((previous) => previous.filter((application) => application.id !== item.id));
       } else {
         const next = readSavedApplications().filter((application) => application.id !== item.id);
@@ -104,7 +103,7 @@ export default function SavedApplicationsList({
     setError('');
     try {
       if (accountBacked) {
-        const updated = await renameAccountApplication(item.id, draftName, csrfToken);
+        const updated = await renameAccountApplication(item.id, draftName);
         setAccountApplications((previous) => previous.map((application) => (
           application.id === item.id
             ? { ...application, application_name: updated.application_name }

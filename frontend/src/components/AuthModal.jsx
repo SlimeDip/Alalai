@@ -46,7 +46,7 @@ function writeRememberedEmail(email) {
 }
 
 export default function AuthModal({
-  isOpen, onClose, onAuth, onProfileUpdate, onContinueAsGuest, user, csrfToken, initialMode = 'signin'
+  isOpen, onClose, onAuth, onProfileUpdate, onContinueAsGuest, user, initialMode = 'signin'
 }) {
   const [mode, setMode] = useState(initialMode);
   const [formData, setFormData] = useState(emptyProfile);

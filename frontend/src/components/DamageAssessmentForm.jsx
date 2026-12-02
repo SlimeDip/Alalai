@@ -143,7 +143,7 @@ function ProgramDetailsDialog({ program, view, onClose, onChoose }) {
   );
 }
 
-export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyForApplication, onViewReliefOptions }) {
+export default function DamageAssessmentForm({ user, onSelectSubsidyForApplication, onViewReliefOptions }) {
   const [currentStep, setCurrentStep] = useState(1);
   const [detailsProgram, setDetailsProgram] = useState(null);
   const [detailsView, setDetailsView] = useState('match');
@@ -277,7 +277,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
         ...assessmentPayload,
         incidentDate: formData.incidentDate,
         damageImage: isManual ? null : damageImage
-      }, csrfToken);
+      });
       setResult(assessment);
       goStep(3);
     } catch (err) {

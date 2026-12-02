@@ -31,6 +31,17 @@ let photoDocumentId;
 let photoStoredName;
 let temporaryDirectory;
 let privateDocumentDirectory;
+const nativeFetch = globalThis.fetch;
+
+globalThis.fetch = (input, init = {}) => {
+  const headers = new Headers(init.headers || {});
+  const cookie = headers.get('cookie');
+  if (cookie?.startsWith('test:')) {
+    headers.delete('cookie');
+    headers.set('Authorization', `Bearer ${cookie}`);
+  }
+  return nativeFetch(input, { ...init, headers });
+};
 
 async function unusedPort() {
   const listener = createServer();
@@ -80,23 +91,36 @@ async function api(pathname, { method = 'GET', body, session = true, token = csr
   return { response, result: await response.json() };
 }
 
+function firebaseTestToken(email, { uid, verified = true, name = 'Test Resident' } = {}) {
+  const identity = {
+    uid: uid || `test-${Buffer.from(email).toString('base64url')}`,
+    email,
+    email_verified: verified,
+    name
+  };
+  return `test:${encodeURIComponent(JSON.stringify(identity))}`;
+}
+
 async function register(email) {
-  const response = await fetch(`${baseUrl}/api/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const token = firebaseTestToken(email);
+  const response = await fetch(`${baseUrl}/api/auth/me`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
     body: JSON.stringify({
       firstName: 'Test',
       lastName: 'Resident',
-      email,
-      password: 'a-strong-test-password'
+      mobile: ''
     })
   });
   const result = await response.json();
-  assert.equal(response.status, 201);
+  assert.equal(response.status, 200);
   return {
     userId: result.data.id,
-    cookie: response.headers.get('set-cookie').split(';')[0],
-    csrfToken: result.csrfToken
+    cookie: token,
+    csrfToken: 'test-csrf-unused'
   };
 }
 
@@ -172,6 +196,7 @@ before(async () => {
       DISASTER_RELIEF_DB_PATH: databasePath,
       PRIVATE_DOCUMENTS_DIR: privateDocumentDirectory,
       NODE_ENV: 'test',
+      FIREBASE_PROJECT_ID: 'alalai-test-project',
       ALALAI_E2E_TEST_ROOT: temporaryDirectory,
       ALALAI_E2E_BACKEND_DIR: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
       ALALAI_TEST_ASSESSMENT_MOCK: '1'
@@ -233,6 +258,42 @@ after(async () => {
   if (temporaryDirectory) {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
+});
+
+test('Firebase ID tokens authenticate API requests and only verified emails link legacy accounts', async () => {
+  const email = 'legacy-firebase-link@example.test';
+  const legacyUserId = 'USR-LEGACY-FIREBASE-LINK';
+  database.prepare(`
+    INSERT INTO users (user_id, full_name, email, password_hash)
+    VALUES (?, ?, ?, ?)
+  `).run(legacyUserId, 'Legacy Resident', email, 'legacy-password-hash');
+
+  const unverifiedToken = firebaseTestToken(email, { uid: 'firebase-unverified-link', verified: false });
+  const unverified = await nativeFetch(`${baseUrl}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${unverifiedToken}` }
+  });
+  assert.equal(unverified.status, 403);
+  assert.equal(
+    database.prepare('SELECT firebase_uid FROM users WHERE user_id = ?').get(legacyUserId).firebase_uid,
+    null
+  );
+
+  const verifiedToken = firebaseTestToken(email, { uid: 'firebase-verified-link' });
+  const linked = await nativeFetch(`${baseUrl}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${verifiedToken}` }
+  });
+  const linkedResult = await linked.json();
+  assert.equal(linked.status, 200);
+  assert.equal(linkedResult.data.id, legacyUserId);
+  assert.equal(
+    database.prepare('SELECT firebase_uid FROM users WHERE user_id = ?').get(legacyUserId).firebase_uid,
+    'firebase-verified-link'
+  );
+
+  const cookieOnly = await nativeFetch(`${baseUrl}/api/applications`, {
+    headers: { Cookie: 'tulong_bayan_session=legacy-session' }
+  });
+  assert.equal(cookieOnly.status, 401);
 });
 
 test('authenticated assessments retain the signed-in owner and matcher explanations', async () => {
@@ -383,20 +444,9 @@ test('authenticated applications persist, update in place, retain case data, and
   });
   assert.equal(restoreCurrentSelection.response.status, 200);
 
-  const loggedOut = await api('/api/auth/logout', { method: 'POST' });
-  assert.equal(loggedOut.response.status, 200);
-  const loggedIn = await fetch(`${baseUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      email: 'first@example.test',
-      password: 'a-strong-test-password'
-    })
-  });
-  const loginResult = await loggedIn.json();
-  assert.equal(loggedIn.status, 200);
-  cookie = loggedIn.headers.get('set-cookie').split(';')[0];
-  csrfToken = loginResult.csrfToken;
+  const firstUserAgain = await register('first@example.test');
+  cookie = firstUserAgain.cookie;
+  csrfToken = firstUserAgain.csrfToken;
   const afterRelogin = await api('/api/applications');
   assert.equal(afterRelogin.result.data.length, 1);
   assert.equal(afterRelogin.result.data[0].id, applicationId);
@@ -1152,11 +1202,11 @@ test('recovery cases report their impact and are deleted only by their owner', a
   });
   assert.equal(foreignDelete.status, 404);
 
-  const missingCsrf = await fetch(`${baseUrl}/api/assessments/${deletableCaseId}`, {
+  const missingToken = await api(`/api/assessments/${deletableCaseId}`, {
     method: 'DELETE',
-    headers: { Cookie: cookie }
+    session: false
   });
-  assert.equal(missingCsrf.status, 403);
+  assert.equal(missingToken.response.status, 401);
 
   const deleted = await api(`/api/assessments/${deletableCaseId}`, { method: 'DELETE' });
   assert.equal(deleted.response.status, 200);

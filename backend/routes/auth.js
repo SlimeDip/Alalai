@@ -1,84 +1,43 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { promisify } from 'node:util';
-import rateLimit from 'express-rate-limit';
+import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import db from '../database.js';
 
-const loginLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 5,
-  message: { success: false, error: 'Too many login attempts. Please try again after 1 minute.' },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
-const registerLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 10,
-  message: { success: false, error: 'Too many registration attempts. Please try again later.' },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
 const router = express.Router();
-const scrypt = promisify(crypto.scrypt);
-const SESSION_COOKIE = 'tulong_bayan_session';
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const HASH_BYTES = 64;
-const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-const MAX_FAILED_LOGINS = 5;
-const LOCKOUT_MS = 15 * 60 * 1000;
-const COMMON_PASSWORDS = new Set([
-  'password1234', 'password12345', '123456789012', 'qwertyuiop12', 'iloveyou1234',
-  'administrator', 'welcome12345', 'letmein12345', 'philippines12', 'passwordpassword'
-]);
+let firebaseAuth;
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS login_attempts (
-    email TEXT PRIMARY KEY,
-    failures INTEGER NOT NULL DEFAULT 0,
-    locked_until INTEGER NOT NULL DEFAULT 0,
-    updated_at INTEGER NOT NULL DEFAULT 0
-  )
-`);
+function getFirebaseAuth() {
+  if (firebaseAuth) return firebaseAuth;
 
-function lockoutRemainingMs(email) {
-  const row = db.prepare('SELECT locked_until FROM login_attempts WHERE email = ?').get(email);
-  return row ? Math.max(0, row.locked_until - Date.now()) : 0;
-}
-
-function recordFailedLogin(email) {
-  const now = Date.now();
-  const row = db.prepare('SELECT failures, updated_at FROM login_attempts WHERE email = ?').get(email);
-  // Failures older than the lockout window no longer count.
-  const failures = row && now - row.updated_at < LOCKOUT_MS ? row.failures + 1 : 1;
-  const lockedUntil = failures >= MAX_FAILED_LOGINS ? now + LOCKOUT_MS : 0;
-  db.prepare(`
-    INSERT INTO login_attempts (email, failures, locked_until, updated_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(email) DO UPDATE SET
-      failures = excluded.failures, locked_until = excluded.locked_until, updated_at = excluded.updated_at
-  `).run(email, failures, lockedUntil, now);
-}
-
-function clearFailedLogins(email) {
-  db.prepare('DELETE FROM login_attempts WHERE email = ?').run(email);
-}
-
-function passwordProblem(password, email = '') {
-  if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
-    return 'Password must be 12 to 128 characters long.';
+  const serviceAccountText = process.env.FIREBASE_SERVICE_ACCOUNT;
+  let serviceAccount;
+  if (serviceAccountText) {
+    try {
+      serviceAccount = JSON.parse(serviceAccountText);
+    } catch (error) {
+      throw new Error('FIREBASE_SERVICE_ACCOUNT must contain valid JSON.', { cause: error });
+    }
   }
-  if (/\s/.test(password) && password.trim().length < 12) {
-    return 'Password must be 12 to 128 characters long.';
+
+  const projectId = process.env.FIREBASE_PROJECT_ID
+    || process.env.GOOGLE_CLOUD_PROJECT
+    || serviceAccount?.project_id;
+  if (!projectId) {
+    throw new Error('Set FIREBASE_PROJECT_ID to configure Firebase token verification.');
   }
-  if (new Set(password).size < 5) {
-    return 'Choose a less repetitive password.';
+  if (serviceAccount?.project_id && serviceAccount.project_id !== projectId) {
+    throw new Error('FIREBASE_PROJECT_ID must match the Firebase service-account project.');
   }
-  if (COMMON_PASSWORDS.has(password.toLowerCase())
-    || (email && password.toLowerCase() === String(email).trim().toLowerCase())) {
-    return 'That password is too easy to guess. Choose a different one.';
-  }
-  return null;
+
+  const appName = 'alalai-auth';
+  const app = getApps().find((candidate) => candidate.name === appName)
+    || initializeApp({
+      projectId,
+      credential: serviceAccount ? cert(serviceAccount) : applicationDefault()
+    }, appName);
+  firebaseAuth = getAuth(app);
+  return firebaseAuth;
 }
 
 function publicUser(row) {
@@ -110,305 +69,111 @@ function publicUser(row) {
   };
 }
 
-function setSessionCookie(res, token) {
-  const production = process.env.NODE_ENV === 'production';
-  const sameSite = production ? 'None' : 'Lax';
-  const secure = production ? '; Secure' : '';
-  res.setHeader(
-    'Set-Cookie',
-    `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=${SESSION_TTL_MS / 1000}${secure}`
-  );
+function ensureDatabaseUser(identity) {
+  return db.transaction(() => ensureDatabaseUserInTransaction(identity))();
 }
 
-function clearSessionCookie(res) {
-  const production = process.env.NODE_ENV === 'production';
-  const sameSite = production ? 'None' : 'Lax';
-  const secure = production ? '; Secure' : '';
-  res.setHeader(
-    'Set-Cookie',
-    `${SESSION_COOKIE}=; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=0${secure}`
-  );
-}
+function ensureDatabaseUserInTransaction(identity) {
+  const existingByUid = db.prepare('SELECT * FROM users WHERE firebase_uid = ?').get(identity.uid);
+  if (existingByUid) return existingByUid;
 
-function getSessionToken(req) {
-  const cookieHeader = req.headers.cookie || '';
-  const cookie = cookieHeader
-    .split(';')
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${SESSION_COOKIE}=`));
-  const token = cookie ? cookie.slice(SESSION_COOKIE.length + 1) : null;
-  return token && SESSION_TOKEN_PATTERN.test(token) ? token : null;
-}
-
-function hashToken(token) {
-  return crypto.createHash('sha256').update(token).digest('hex');
-}
-
-function csrfTokenFor(token) {
-  return crypto.createHmac('sha256', token).update('tulong-bayan-csrf-v1').digest('base64url');
-}
-
-function hasMatchingCsrfToken(expected, supplied) {
-  if (typeof supplied !== 'string') return false;
-  const expectedBytes = Buffer.from(expected);
-  const suppliedBytes = Buffer.from(supplied);
-  return expectedBytes.length === suppliedBytes.length
-    && crypto.timingSafeEqual(expectedBytes, suppliedBytes);
-}
-
-async function hashPassword(password) {
-  const salt = crypto.randomBytes(16);
-  const derived = await scrypt(password, salt, HASH_BYTES);
-  return `scrypt$${salt.toString('base64url')}$${derived.toString('base64url')}`;
-}
-
-async function verifyPassword(password, passwordHash) {
-  const [algorithm, saltText, hashText] = (passwordHash || '').split('$');
-  if (algorithm !== 'scrypt' || !saltText || !hashText) {
-    await scrypt(password, 'invalid-password-hash', HASH_BYTES);
-    return false;
+  const email = typeof identity.email === 'string' ? identity.email.trim().toLowerCase() : '';
+  if (!email || email.length > 254) {
+    const error = new Error('Your Firebase account must have a valid email address.');
+    error.status = 403;
+    throw error;
   }
 
-  const expected = Buffer.from(hashText, 'base64url');
-  if (expected.length !== HASH_BYTES) return false;
-  const actual = await scrypt(password, Buffer.from(saltText, 'base64url'), HASH_BYTES);
-  return crypto.timingSafeEqual(actual, expected);
+  const existingByEmail = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (existingByEmail) {
+    if (existingByEmail.firebase_uid) {
+      const error = new Error('This email is already linked to another account.');
+      error.status = 409;
+      throw error;
+    }
+    if (identity.email_verified !== true) {
+      const error = new Error('Verify your email address with Firebase before linking your existing account.');
+      error.status = 403;
+      throw error;
+    }
+    db.prepare('UPDATE users SET firebase_uid = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+      .run(identity.uid, existingByEmail.user_id);
+    return db.prepare('SELECT * FROM users WHERE user_id = ?').get(existingByEmail.user_id);
+  }
+
+  const displayName = typeof identity.name === 'string' ? identity.name.trim() : '';
+  const nameParts = displayName.split(/\s+/).filter(Boolean);
+  const firstName = nameParts[0] || '';
+  const lastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : '';
+  const middleName = nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : '';
+  const userId = `USR-${crypto.randomUUID()}`;
+  db.prepare(`
+    INSERT INTO users (user_id, firebase_uid, full_name, first_name, middle_name, last_name, email, password_hash)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    userId,
+    identity.uid,
+    displayName || email.split('@')[0],
+    firstName,
+    middleName,
+    lastName,
+    email,
+    'firebase-managed'
+  );
+  return db.prepare('SELECT * FROM users WHERE user_id = ?').get(userId);
 }
 
-function expiryTimestamp() {
-  return new Date(Date.now() + SESSION_TTL_MS)
-    .toISOString()
-    .replace('T', ' ')
-    .slice(0, 19);
+function tokenFromRequest(req) {
+  const authorization = req.get('authorization') || '';
+  const match = /^Bearer ([^\s]+)$/i.exec(authorization);
+  return match?.[1] || null;
 }
 
-function createSession(userId) {
-  const token = crypto.randomBytes(32).toString('base64url');
-  const tokenHash = hashToken(token);
-  db.prepare('DELETE FROM auth_sessions WHERE expires_at <= CURRENT_TIMESTAMP').run();
-  db.prepare(
-    'INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)'
-  ).run(tokenHash, userId, expiryTimestamp());
-  return token;
+function firebaseAuthErrorStatus(error) {
+  if (error.status) return error.status;
+  if ([
+    'auth/argument-error',
+    'auth/id-token-expired',
+    'auth/id-token-revoked',
+    'auth/invalid-id-token',
+    'auth/user-disabled'
+  ].includes(error.code)) return 401;
+  return 503;
 }
 
-export function requireAuthenticatedUser(req, res, next) {
+export async function requireAuthenticatedUser(req, res, next) {
+  const token = tokenFromRequest(req);
+  if (!token) {
+    return res.status(401).json({ success: false, error: 'Authentication is required.' });
+  }
+
   try {
-    const token = getSessionToken(req);
-    if (!token) {
-      return res.status(401).json({ success: false, error: 'Authentication is required.' });
-    }
-
-    const session = db.prepare(`
-      SELECT users.*, auth_sessions.expires_at AS session_expires_at
-      FROM auth_sessions
-      JOIN users ON users.user_id = auth_sessions.user_id
-      WHERE auth_sessions.token_hash = ?
-        AND auth_sessions.expires_at > CURRENT_TIMESTAMP
-    `).get(hashToken(token));
-    if (!session) {
-      clearSessionCookie(res);
-      return res.status(401).json({ success: false, error: 'Authentication is required.' });
-    }
-
-    // Sliding renewal: extend only once less than half of the lifetime remains.
-    const expiresAt = new Date(`${session.session_expires_at.replace(' ', 'T')}Z`).getTime();
-    if (Number.isFinite(expiresAt) && expiresAt - Date.now() < SESSION_TTL_MS / 2) {
-      db.prepare('UPDATE auth_sessions SET expires_at = ? WHERE token_hash = ?')
-        .run(expiryTimestamp(), hashToken(token));
-      setSessionCookie(res, token);
-    }
-
-    req.user = {
-      user_id: session.user_id,
-      name: session.full_name,
-      email: session.email,
-      ...publicUser(session)
-    };
-    req.csrfToken = csrfTokenFor(token);
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)
-      && !hasMatchingCsrfToken(req.csrfToken, req.get('x-csrf-token'))) {
-      return res.status(403).json({ success: false, error: 'A valid CSRF token is required.' });
-    }
+    const identity = await getFirebaseAuth().verifyIdToken(token, true);
+    const user = ensureDatabaseUser(identity);
+    req.user = { user_id: user.user_id, ...publicUser(user) };
     return next();
   } catch (error) {
-    console.error('Error verifying authenticated session:', error);
-    return res.status(500).json({ success: false, error: 'Unable to verify session.' });
+    const status = firebaseAuthErrorStatus(error);
+    if (status === 503) console.error('Firebase authentication verification failed:', error);
+    return res.status(status).json({
+      success: false,
+      error: status === 401
+        ? 'Your sign-in has expired. Please sign in again.'
+        : status === 403 || status === 409
+          ? error.message
+          : 'Firebase authentication is unavailable. Check the server configuration.'
+    });
   }
 }
 
 export function optionalAuthenticatedUser(req, res, next) {
-  if (!getSessionToken(req)) return next();
+  if (!req.get('authorization')) return next();
   return requireAuthenticatedUser(req, res, next);
 }
 
-router.post('/register', registerLimiter, async (req, res) => {
-  try {
-    const {
-      firstName = '', middleName = '', lastName = '', fullName,
-      email, password, mobile = '', province = '', cityMunicipality = '',
-      barangay = '', purokStreet = '', householdSize = '', civilStatus = '',
-      sex = '', birthDate = '', occupation = '', beneficiaryCategory = '',
-      idNumber = '', spouseName = '', childrenCount = ''
-    } = req.body || {};
-    const normalizedFirstName = typeof firstName === 'string' ? firstName.trim() : '';
-    const normalizedMiddleName = typeof middleName === 'string' ? middleName.trim() : '';
-    const normalizedLastName = typeof lastName === 'string' ? lastName.trim() : '';
-    const composedName = [normalizedFirstName, normalizedMiddleName, normalizedLastName].filter(Boolean).join(' ');
-    const nameForCompatibility = composedName || (typeof fullName === 'string' ? fullName.trim() : '');
-    const optionalTextFields = {
-      mobile, province, cityMunicipality, barangay, purokStreet, civilStatus,
-      sex, birthDate, occupation, beneficiaryCategory, idNumber, spouseName
-    };
-    const normalizedOptionalTextFields = Object.fromEntries(
-      Object.entries(optionalTextFields).map(([field, value]) => [field, typeof value === 'string' ? value.trim() : value])
-    );
-    const normalizedHouseholdSize = householdSize === '' || householdSize == null ? null : Number(householdSize);
-    const normalizedChildrenCount = childrenCount === '' || childrenCount == null ? null : Number(childrenCount);
-    if (
-      nameForCompatibility.length < 2
-      || nameForCompatibility.length > 120
-      || (normalizedFirstName && normalizedFirstName.length < 2)
-      || (normalizedLastName && normalizedLastName.length < 2)
-      || typeof email !== 'string'
-      || email.trim().length > 254
-      || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-      || Object.values(normalizedOptionalTextFields).some((value) => typeof value !== 'string' || value.length > 120)
-      || (normalizedHouseholdSize != null
-        && (!Number.isInteger(normalizedHouseholdSize) || normalizedHouseholdSize < 1 || normalizedHouseholdSize > 100))
-      || (normalizedChildrenCount != null
-        && (!Number.isInteger(normalizedChildrenCount) || normalizedChildrenCount < 0 || normalizedChildrenCount > 100))
-      || typeof password !== 'string'
-      || password.length < 12
-      || password.length > 128
-      || /[\u0000-\u001F\u007F<>]/.test(`${nameForCompatibility}${email}`)
-    ) {
-      return res.status(400).json({
-        success: false,
-        error: 'Provide a valid full name, email address, and password of 12 to 128 characters.'
-      });
-    }
-
-    const normalizedEmail = email.trim().toLowerCase();
-    const weakPassword = passwordProblem(password, normalizedEmail);
-    if (weakPassword) {
-      return res.status(400).json({ success: false, error: weakPassword });
-    }
-    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(normalizedEmail)) {
-      return res.status(409).json({ success: false, error: 'Unable to register with those details.' });
-    }
-    const userId = `USR-${crypto.randomUUID()}`;
-    const passwordHash = await hashPassword(password);
-    const sessionToken = db.transaction(() => {
-      db.prepare(`
-        INSERT INTO users (
-          user_id, full_name, first_name, middle_name, last_name, email, password_hash,
-          mobile, province, city_municipality, barangay, purok_street, household_size,
-          civil_status, sex, birth_date, occupation, beneficiary_category,
-          valid_id_number, spouse_name, children_count
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        userId, nameForCompatibility, normalizedFirstName, normalizedMiddleName,
-        normalizedLastName, normalizedEmail, passwordHash,
-        normalizedOptionalTextFields.mobile, normalizedOptionalTextFields.province,
-        normalizedOptionalTextFields.cityMunicipality, normalizedOptionalTextFields.barangay,
-        normalizedOptionalTextFields.purokStreet, normalizedHouseholdSize,
-        normalizedOptionalTextFields.civilStatus, normalizedOptionalTextFields.sex,
-        normalizedOptionalTextFields.birthDate, normalizedOptionalTextFields.occupation,
-        normalizedOptionalTextFields.beneficiaryCategory, normalizedOptionalTextFields.idNumber,
-        normalizedOptionalTextFields.spouseName, normalizedChildrenCount
-      );
-      return createSession(userId);
-    })();
-    setSessionCookie(res, sessionToken);
-
-    return res.status(201).json({
-      success: true,
-      data: publicUser({
-        user_id: userId, full_name: nameForCompatibility,
-        first_name: normalizedFirstName, middle_name: normalizedMiddleName,
-        last_name: normalizedLastName, email: normalizedEmail,
-        mobile: normalizedOptionalTextFields.mobile,
-        province: normalizedOptionalTextFields.province,
-        city_municipality: normalizedOptionalTextFields.cityMunicipality,
-        barangay: normalizedOptionalTextFields.barangay,
-        purok_street: normalizedOptionalTextFields.purokStreet,
-        household_size: normalizedHouseholdSize,
-        civil_status: normalizedOptionalTextFields.civilStatus,
-        sex: normalizedOptionalTextFields.sex,
-        birth_date: normalizedOptionalTextFields.birthDate,
-        occupation: normalizedOptionalTextFields.occupation,
-        beneficiary_category: normalizedOptionalTextFields.beneficiaryCategory,
-        valid_id_number: normalizedOptionalTextFields.idNumber,
-        spouse_name: normalizedOptionalTextFields.spouseName,
-        children_count: normalizedChildrenCount
-      }),
-      csrfToken: csrfTokenFor(sessionToken)
-    });
-  } catch (error) {
-    console.error('Error registering user:', error);
-    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-      return res.status(409).json({ success: false, error: 'Unable to register with those details.' });
-    }
-    return res.status(500).json({ success: false, error: 'Unable to register account.' });
-  }
-});
-
-router.post('/login', loginLimiter, async (req, res) => {
-  try {
-    const { email, password } = req.body || {};
-    if (typeof email !== 'string' || typeof password !== 'string') {
-      return res.status(400).json({ success: false, error: 'Email and password are required.' });
-    }
-
-    if (email.length > 254 || password.length > 128) {
-      return res.status(400).json({ success: false, error: 'Email or password is incorrect.' });
-    }
-
-    const normalizedEmail = email.trim().toLowerCase();
-    const lockedMs = lockoutRemainingMs(normalizedEmail);
-    if (lockedMs > 0) {
-      res.setHeader('Retry-After', String(Math.ceil(lockedMs / 1000)));
-      return res.status(429).json({
-        success: false,
-        error: 'Too many failed sign-in attempts. Please try again in a few minutes.'
-      });
-    }
-
-    const user = db.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail);
-    const passwordMatches = await verifyPassword(password, user?.password_hash);
-    if (!user || !passwordMatches) {
-      recordFailedLogin(normalizedEmail);
-      return res.status(401).json({ success: false, error: 'Email or password is incorrect.' });
-    }
-    clearFailedLogins(normalizedEmail);
-
-    // Rotate: a session cookie sent with the login request is revoked, never reused.
-    const previousToken = getSessionToken(req);
-    if (previousToken) {
-      db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(hashToken(previousToken));
-    }
-
-    const sessionToken = createSession(user.user_id);
-    setSessionCookie(res, sessionToken);
-    return res.json({
-      success: true,
-      data: publicUser(user),
-      csrfToken: csrfTokenFor(sessionToken)
-    });
-  } catch (error) {
-    console.error('Error logging in:', error);
-    return res.status(500).json({ success: false, error: 'Unable to log in.' });
-  }
-});
-
 router.get('/me', requireAuthenticatedUser, (req, res) => {
   const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
-  res.json({
-    success: true,
-    data: publicUser(user),
-    csrfToken: req.csrfToken
-  });
+  return res.json({ success: true, data: publicUser(user) });
 });
 
 router.patch('/me', requireAuthenticatedUser, (req, res) => {
@@ -438,10 +203,11 @@ router.patch('/me', requireAuthenticatedUser, (req, res) => {
     if (typeof textFields.mobile !== 'string' || textFields.mobile.trim().length > 40) {
       return res.status(400).json({ success: false, error: 'Please provide a valid contact number.' });
     }
-    for (const [field, value] of Object.entries(textFields)) {
-      if (field !== 'mobile' && value != null && typeof value !== 'string') {
-        return res.status(400).json({ success: false, error: 'Profile fields must contain text values.' });
-      }
+    if (Object.values(textFields).some((value) => value != null && typeof value !== 'string')) {
+      return res.status(400).json({ success: false, error: 'Profile fields must contain text values.' });
+    }
+    if (Object.values(textFields).some((value) => typeof value === 'string' && value.trim().length > 120)) {
+      return res.status(400).json({ success: false, error: 'Profile fields must be 120 characters or fewer.' });
     }
     const householdSize = body.householdSize === '' || body.householdSize == null
       ? null
@@ -467,7 +233,7 @@ router.patch('/me', requireAuthenticatedUser, (req, res) => {
     `).run({
       ...Object.fromEntries(Object.entries(textFields).map(([key, value]) => [key, value?.trim() || ''])),
       full_name: [textFields.first_name, textFields.middle_name, textFields.last_name]
-        .filter(Boolean).join(' '),
+        .filter(Boolean).map((value) => value.trim()).join(' '),
       household_size: householdSize,
       children_count: childrenCount,
       user_id: req.user.user_id
@@ -477,60 +243,6 @@ router.patch('/me', requireAuthenticatedUser, (req, res) => {
   } catch (error) {
     console.error('Error updating user profile:', error);
     return res.status(500).json({ success: false, error: 'Unable to update profile.' });
-  }
-});
-
-router.post('/change-password', requireAuthenticatedUser, async (req, res) => {
-  try {
-    const { currentPassword, newPassword } = req.body || {};
-    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
-      return res.status(400).json({ success: false, error: 'Current and new passwords are required.' });
-    }
-    const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
-    if (!(await verifyPassword(currentPassword, user?.password_hash))) {
-      return res.status(403).json({ success: false, error: 'Current password is incorrect.' });
-    }
-    const problem = passwordProblem(newPassword, user.email);
-    if (problem) return res.status(400).json({ success: false, error: problem });
-    if (newPassword === currentPassword) {
-      return res.status(400).json({ success: false, error: 'Choose a password you have not used just now.' });
-    }
-
-    const passwordHash = await hashPassword(newPassword);
-    const sessionToken = db.transaction(() => {
-      db.prepare('UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
-        .run(passwordHash, user.user_id);
-      // Sign out every device, then issue a fresh session for this one.
-      db.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(user.user_id);
-      return createSession(user.user_id);
-    })();
-    setSessionCookie(res, sessionToken);
-    return res.json({ success: true, csrfToken: csrfTokenFor(sessionToken) });
-  } catch (error) {
-    console.error('Error changing password:', error);
-    return res.status(500).json({ success: false, error: 'Unable to change password.' });
-  }
-});
-
-router.post('/logout-all', requireAuthenticatedUser, (req, res) => {
-  try {
-    db.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(req.user.user_id);
-    clearSessionCookie(res);
-    return res.json({ success: true });
-  } catch {
-    return res.status(500).json({ success: false, error: 'Unable to sign out all devices.' });
-  }
-});
-
-router.post('/logout', requireAuthenticatedUser, (req, res) => {
-  try {
-    const token = getSessionToken(req);
-    db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(hashToken(token));
-    clearSessionCookie(res);
-    return res.json({ success: true });
-  } catch {
-    console.error('Unable to revoke authenticated session during logout.');
-    return res.status(500).json({ success: false, error: 'Unable to log out.' });
   }
 });
 

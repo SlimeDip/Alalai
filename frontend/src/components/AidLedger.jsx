@@ -153,7 +153,7 @@ function php(value) {
   })}`;
 }
 
-export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenLogin}) {
+export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
   const [cases, setCases] = useState([]);
   const [applications, setApplications] = useState([]);
   const [sourceOther, setSourceOther] = useState(false);
@@ -275,9 +275,9 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
     };
     try {
       if (editingId) {
-        await updateAidRecord(editingId, payload, csrfToken);
+        await updateAidRecord(editingId, payload);
       } else {
-        await createAidRecord(payload, csrfToken);
+        await createAidRecord(payload);
       }
       resetForm();
       await refresh();
@@ -308,7 +308,7 @@ export default function AidLedger({ user, csrfToken, initialCaseId = '', onOpenL
     if (!window.confirm(`${"Delete this aid record?"} ${record.assistance_description || record.source}?`)) return;
     setError('');
     try {
-      await deleteAidRecord(record.aid_id, csrfToken);
+      await deleteAidRecord(record.aid_id);
       if (editingId === record.aid_id) resetForm();
       await refresh();
     } catch (requestError) {

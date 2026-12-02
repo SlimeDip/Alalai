@@ -47,6 +47,7 @@ Always verify current program details with the linked official source.
 | Web app | React, Vite |
 | API | Node.js, Express |
 | Persistence | SQLite |
+| Authentication | Firebase Authentication |
 | AI assessment | Google Gemini |
 
 ## Run it locally
@@ -56,6 +57,7 @@ Always verify current program details with the linked official source.
 - Node.js 22.22.0 (pinned in `.node-version`) and npm
 - A modern browser
 - A Gemini API key for AI-assisted assessments
+- A Firebase project with Email/Password sign-in enabled
 
 ### Install dependencies
 
@@ -65,18 +67,37 @@ From the project root:
 npm run install:all
 ```
 
-### Configure Gemini
+### Configure Firebase
 
-Create `backend/.env`:
+Register a web app in Firebase and enable **Authentication → Sign-in method →
+Email/Password**. Copy its web app settings into `frontend/.env`:
 
 ```env
-PORT=5000
-GEMINI_API_KEY=your_gemini_api_key
+VITE_FIREBASE_API_KEY=your-firebase-web-api-key
+VITE_FIREBASE_AUTH_DOMAIN=your-project-id.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-project-id
+VITE_FIREBASE_APP_ID=your-firebase-web-app-id
 ```
 
-Get an API key from [Google AI Studio](https://aistudio.google.com/). Never
-commit `.env` files or API keys. Without a Gemini key, AI assessment is
-unavailable; the manual checklist remains usable.
+Configure the backend to verify Firebase ID tokens. Set `FIREBASE_PROJECT_ID`
+and provide a Firebase Admin service-account JSON file using
+`GOOGLE_APPLICATION_CREDENTIALS` in `backend/.env` (see
+[`backend/.env.example`](backend/.env.example)). Keep service-account
+credentials private and never commit them. The Firebase web config is public
+client configuration; it is not a substitute for backend token verification.
+
+Firebase manages passwords and sign-in sessions. The API still verifies each
+Firebase ID token and enforces account ownership for private records. Legacy
+accounts are linked to Firebase on first sign-in only after Firebase confirms
+the email address; signing up with an existing email sends a verification
+message before the account can be linked.
+
+### Configure Gemini
+
+Set `GEMINI_API_KEY` in `backend/.env` to enable AI-assisted assessments. Get
+the key from [Google AI Studio](https://aistudio.google.com/). Never commit
+`.env` files or API keys. Without a Gemini key, AI assessment is unavailable;
+the manual checklist remains usable.
 
 ### Start the app
 
@@ -112,8 +133,12 @@ the same origin, and checks `/api/health`.
 1. Push the repository to GitHub.
 2. In Render, choose **New → Blueprint**, connect the repository, and apply the
    `render.yaml` configuration.
-3. Add your Gemini API key when Render prompts for `GEMINI_API_KEY`.
-4. Wait for the deploy, then open the service's `onrender.com` URL.
+3. Add the Gemini API key, Firebase project ID and Firebase Admin service
+   account JSON when Render prompts for those values. Add the Firebase web
+   app settings for the static site's `VITE_FIREBASE_*` variables.
+4. Add the deployed frontend hostname to Firebase Authentication's authorized
+   domains.
+5. Wait for the deploy, then open the service's `onrender.com` URL.
 
 The Blueprint uses a paid Starter web service and a 1 GB persistent disk mounted
 at `/var/data`. SQLite is configured at `/var/data/disaster_relief.db` so records

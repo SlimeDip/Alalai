@@ -25,7 +25,6 @@ const PROGRAM_REQUIRED_MESSAGE = 'Choose the aid program this application is for
 export default function OfficialApplicationView({
   initialData,
   user,
-  csrfToken,
   onSavedSuccess,
   onBack,
   backLabel,
@@ -243,7 +242,7 @@ export default function OfficialApplicationView({
       };
       let savedApplication;
       if (user && !user.isGuest) {
-        savedApplication = await saveAccountApplication(application, csrfToken);
+        savedApplication = await saveAccountApplication(application);
         // A browser-only record becomes an account record, so drop the browser copy.
         if (typeof application.id === 'string' && application.id.startsWith('LOCAL-')) {
           removeBrowserApplication(application.id);
