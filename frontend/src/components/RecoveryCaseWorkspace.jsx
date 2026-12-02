@@ -59,7 +59,7 @@ const SEVERITY_BADGE = {
 };
 
 const HOUSEHOLD_LABELS = {
-  applicant_name: 'Applicant Full Name',
+  applicant_name: 'Name',
   contact_number: 'Contact Number',
   household_size: 'Household members',
   household_members_count: 'Household members'
