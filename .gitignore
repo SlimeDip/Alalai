@@ -52,3 +52,8 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+
+# Firebase service account files
+*-firebase-adminsdk-*.json
+service-account*.json
+*.private.json

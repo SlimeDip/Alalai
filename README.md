@@ -70,21 +70,27 @@ npm run install:all
 ### Configure Firebase
 
 Register a web app in Firebase and enable **Authentication → Sign-in method →
-Email/Password**. Copy its web app settings into `frontend/.env`:
+Email/Password**. Put the web app settings, backend settings, and Gemini key in
+the repository-root `.env`: copy [`.env.example`](.env.example) to `.env` and
+replace its placeholders.
 
 ```env
+PORT=5000
+FIREBASE_PROJECT_ID=your-project-id
+GOOGLE_APPLICATION_CREDENTIALS=C:\path\to\firebase-service-account.json
+GEMINI_API_KEY=your-gemini-api-key
+
 VITE_FIREBASE_API_KEY=your-firebase-web-api-key
 VITE_FIREBASE_AUTH_DOMAIN=your-project-id.firebaseapp.com
 VITE_FIREBASE_PROJECT_ID=your-project-id
 VITE_FIREBASE_APP_ID=your-firebase-web-app-id
 ```
 
-Configure the backend to verify Firebase ID tokens. Set `FIREBASE_PROJECT_ID`
-and provide a Firebase Admin service-account JSON file using
-`GOOGLE_APPLICATION_CREDENTIALS` in `backend/.env` (see
-[`backend/.env.example`](backend/.env.example)). Keep service-account
-credentials private and never commit them. The Firebase web config is public
-client configuration; it is not a substitute for backend token verification.
+Vite reads the `VITE_FIREBASE_*` values from the same root `.env`; the backend
+uses `FIREBASE_PROJECT_ID` and the Firebase Admin service-account file. Keep
+service-account credentials private and never commit `.env` files. The
+Firebase web config is public client configuration; it is not a substitute for
+backend token verification.
 
 Firebase manages passwords and sign-in sessions. The API still verifies each
 Firebase ID token and enforces account ownership for private records. Legacy
@@ -94,7 +100,7 @@ message before the account can be linked.
 
 ### Configure Gemini
 
-Set `GEMINI_API_KEY` in `backend/.env` to enable AI-assisted assessments. Get
+Set `GEMINI_API_KEY` in the root `.env` to enable AI-assisted assessments. Get
 the key from [Google AI Studio](https://aistudio.google.com/). Never commit
 `.env` files or API keys. Without a Gemini key, AI assessment is unavailable;
 the manual checklist remains usable.
