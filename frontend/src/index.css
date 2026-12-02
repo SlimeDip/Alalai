@@ -810,6 +810,7 @@ body {
 }
 
 .auth-sheet .error-banner,
+.auth-sheet .auth-notice,
 .auth-sheet .auth-mode-toggle {
   margin: 14px 26px 0;
 }
@@ -1008,6 +1009,16 @@ body {
   font-size: 14px;
 }
 
+.auth-notice {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--success-border);
+  border-radius: 8px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  font-size: 14px;
+}
+
 .auth-close-btn:hover {
   background: #e5ebef;
   color: #24313d;
@@ -1057,6 +1068,7 @@ body {
   }
 
   .auth-sheet .error-banner,
+  .auth-sheet .auth-notice,
   .auth-sheet .auth-mode-toggle {
     margin-right: 18px;
     margin-left: 18px;
@@ -3302,6 +3314,20 @@ html.dark .disaster-card.selected .disaster-card-check { border-color: #7692ff; 
 /* ---------- Sign in: remember email ---------- */
 .auth-remember { display: flex; align-items: center; gap: 8px; margin: -2px 0 4px; font-size: 13px; color: var(--slate-600); cursor: pointer; }
 .auth-remember input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+.auth-forgot-password {
+  align-self: flex-end;
+  margin: -6px 0 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.auth-forgot-password:hover:not(:disabled) { text-decoration: underline; }
+.auth-forgot-password:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.auth-forgot-password:disabled { cursor: wait; opacity: .7; }
 
 /* ---------- Profile dropdowns ---------- */
 .auth-field select {

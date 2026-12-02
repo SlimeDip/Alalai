@@ -46,12 +46,14 @@ function writeRememberedEmail(email) {
 }
 
 export default function AuthModal({
-  isOpen, onClose, onAuth, onProfileUpdate, onContinueAsGuest, user, initialMode = 'signin'
+  isOpen, onClose, onAuth, onPasswordReset, onProfileUpdate, onContinueAsGuest, user, initialMode = 'signin'
 }) {
   const [mode, setMode] = useState(initialMode);
   const [formData, setFormData] = useState(emptyProfile);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
+  const [resettingPassword, setResettingPassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberEmail, setRememberEmail] = useState(() => Boolean(readRememberedEmail()));
   const authFormBodyRef = useRef(null);
@@ -61,6 +63,7 @@ export default function AuthModal({
     if (!isOpen) return;
     setMode(initialMode);
     setError('');
+    setNotice('');
     setShowPassword(false);
     const rememberedEmail = readRememberedEmail();
     setRememberEmail(Boolean(rememberedEmail));
@@ -80,10 +83,39 @@ export default function AuthModal({
 
   const handleModeChange = (nextMode) => {
     setMode(nextMode);
+    setError('');
+    setNotice('');
     if (authFormBodyRef.current) authFormBodyRef.current.scrollTop = 0;
   };
 
-  const update = (e) => setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+  const update = (e) => {
+    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    if (e.target.name === 'email') {
+      setError('');
+      setNotice('');
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    const email = formData.email.trim();
+    setError('');
+    setNotice('');
+    if (!email) {
+      setError('Enter your email address first.');
+      return;
+    }
+
+    setResettingPassword(true);
+    try {
+      await onPasswordReset(email);
+      setNotice('If an account exists for this email, you will receive a password reset link shortly.');
+    } catch (requestError) {
+      setError(requestError.message || 'Unable to send a password reset email.');
+    } finally {
+      setResettingPassword(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -136,6 +168,7 @@ export default function AuthModal({
         </div>
 
         {error && <div className="error-banner" role="alert">{error}</div>}
+        {notice && <div className="auth-notice" role="status">{notice}</div>}
         {!isProfile && (
           <div className="auth-mode-toggle" role="tablist">
             <button type="button" className={mode === 'signin' ? 'active' : ''} onClick={() => handleModeChange('signin')}>Sign in</button>
@@ -203,14 +236,24 @@ export default function AuthModal({
                 {mode === 'signup' && <small>Use at least 12 characters. Your browser can suggest and save a strong one.</small>}
               </div>
               {mode === 'signin' && (
-                <label className="auth-remember">
-                  <input
-                    type="checkbox"
-                    checked={rememberEmail}
-                    onChange={(event) => setRememberEmail(event.target.checked)}
-                  />
-                  <span>Remember my email on this device</span>
-                </label>
+                <>
+                  <button
+                    type="button"
+                    className="auth-forgot-password"
+                    onClick={handlePasswordReset}
+                    disabled={resettingPassword || saving}
+                  >
+                    {resettingPassword ? 'Sending reset email...' : 'Forgot password?'}
+                  </button>
+                  <label className="auth-remember">
+                    <input
+                      type="checkbox"
+                      checked={rememberEmail}
+                      onChange={(event) => setRememberEmail(event.target.checked)}
+                    />
+                    <span>Remember my email on this device</span>
+                  </label>
+                </>
               )}
             </>
           )}
@@ -271,7 +314,7 @@ export default function AuthModal({
           )}
           </div>
           <div className="auth-form-actions">
-            <button type="submit" disabled={saving} className="auth-primary-action">
+            <button type="submit" disabled={saving || resettingPassword} className="auth-primary-action">
               {saving ? 'Saving...' : isProfile ? 'Save changes' : mode === 'signup' ? 'Create account' : 'Sign in'} <ArrowRight size={16} />
             </button>
           </div>

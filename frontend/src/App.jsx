@@ -3,6 +3,7 @@ import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   updateProfile
@@ -161,6 +162,26 @@ export default function App() {
         throw new Error(result.error || 'Unable to load your account.');
       }
       setUser(result.data);
+    }
+  };
+
+  const handlePasswordReset = async (email) => {
+    if (!firebaseConfigured) {
+      throw new Error('Firebase is not configured. Add the VITE_FIREBASE_* settings and restart the app.');
+    }
+
+    try {
+      await sendPasswordResetEmail(auth, email);
+    } catch (error) {
+      if (error.code === 'auth/user-not-found' || error.code === 'auth/user-disabled') return;
+
+      const messages = {
+        'auth/invalid-email': 'Enter a valid email address.',
+        'auth/operation-not-allowed': 'Password reset is disabled in Firebase Authentication settings.',
+        'auth/network-request-failed': 'Could not reach Firebase. Check your internet connection and try again.',
+        'auth/too-many-requests': 'Too many attempts. Please wait a while and try again.'
+      };
+      throw new Error(messages[error.code] || error.message || 'Unable to send a password reset email.');
     }
   };
 
@@ -383,6 +404,7 @@ export default function App() {
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onAuth={handleAuth}
+        onPasswordReset={handlePasswordReset}
         onProfileUpdate={handleProfileUpdate}
         onContinueAsGuest={handleContinueAsGuest}
         user={user}
