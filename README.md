@@ -46,7 +46,8 @@ Always verify current program details with the linked official source.
 | --- | --- |
 | Web app | React, Vite |
 | API | Node.js, Express |
-| Persistence | SQLite |
+| Account data | Cloud Firestore and Firebase Storage |
+| Account identity mapping | SQLite |
 | Authentication | Firebase Authentication |
 | AI assessment | Google Gemini |
 
@@ -58,7 +59,7 @@ Always verify current program details with the linked official source.
 - A modern browser
 - A Gemini API key for AI-assisted assessments
 - A Firebase project with Email/Password, Google, and Anonymous sign-in enabled,
-  plus Cloud Firestore
+  Cloud Firestore, and Firebase Storage
 
 ### Install dependencies
 
@@ -72,13 +73,15 @@ npm run install:all
 
 Register a web app in Firebase. Enable **Authentication → Sign-in method →
 Email/Password**, **Google**, and **Anonymous**. Create the default Cloud
-Firestore database in the Firebase console. Put the web app settings, backend
-settings, and Gemini key in the repository-root `.env`: copy
+Firestore database and enable the default Storage bucket in the Firebase
+console. Put the web app settings, backend settings, and Gemini key in the
+repository-root `.env`: copy
 [`.env.example`](.env.example) to `.env` and replace its placeholders.
 
 ```env
 PORT=5000
 FIREBASE_PROJECT_ID=your-project-id
+FIREBASE_STORAGE_BUCKET=your-project-id.firebasestorage.app
 GOOGLE_APPLICATION_CREDENTIALS=C:\path\to\firebase-service-account.json
 GEMINI_API_KEY=your-gemini-api-key
 
@@ -89,7 +92,8 @@ VITE_FIREBASE_APP_ID=your-firebase-web-app-id
 ```
 
 Vite reads the `VITE_FIREBASE_*` values from the same root `.env`; the backend
-uses `FIREBASE_PROJECT_ID` and the Firebase Admin service-account file.
+uses `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, and the Firebase Admin
+service-account file.
 `GOOGLE_APPLICATION_CREDENTIALS` accepts an absolute path or a path relative
 to the repository root. Store the service-account file outside the repository,
 keep it private, and never commit `.env` files. The Firebase web config is
@@ -102,16 +106,17 @@ accounts are linked to Firebase on first sign-in only after Firebase confirms
 the email address; signing up with an existing email sends a verification
 message before the account can be linked.
 
-Guest sessions use Firebase Anonymous Authentication. Recovery cases are saved
-to Cloud Firestore by the backend, scoped to the verified Firebase UID. Signing
-in with a new Google or email account links the guest identity where possible;
-if the account already exists, the backend transfers the guest's cases after
-verifying both sessions.
+Guest sessions use Firebase Anonymous Authentication. Recovery cases, profiles,
+applications, aid ledger entries, and assessment drafts are saved to Cloud
+Firestore under the verified Firebase UID. Assessment photos and draft photos
+are stored privately in Firebase Storage and served through authenticated API
+routes. Signing in with a Google or email account transfers the guest's saved
+records after verifying both sessions.
 
-The backend service account needs permission to read and write Cloud Firestore.
-Firestore client access is not used by the browser; keep the Admin credential
-private. Since the backend uses the Admin SDK, Firestore Security Rules can
-deny direct client access:
+The backend service account needs permission to read and write Cloud Firestore
+and Firebase Storage. Browser clients do not access either database directly;
+keep the Admin credential private. Since the backend uses the Admin SDK,
+Firestore and Storage Security Rules can deny direct client access:
 
 ```text
 rules_version = '2';
@@ -124,19 +129,21 @@ service cloud.firestore {
 }
 ```
 
-To copy existing SQLite recovery cases into Firestore, run this once using the
-backend's existing SQLite database and Firebase Admin credentials:
-
-```bash
-npm --prefix backend run migrate:firestore
+```text
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
 ```
 
-The migration is idempotent per SQLite database file and leaves SQLite data
-intact. Run it in the environment containing the source database (for example,
-the Render backend shell for the deployed `/var/data` database). Existing cases
-tied to an account without a Firebase UID are claimed when that verified
-account first signs in. Unowned guest records are preserved in Firestore but
-cannot be assigned automatically.
+SQLite is retained only for Firebase-to-application account identity mapping
+and private document metadata. Existing SQLite recovery cases, applications,
+and aid entries are not automatically copied; new account data is stored in
+Firebase.
 
 ### Configure Gemini
 
@@ -179,19 +186,19 @@ the same origin, and checks `/api/health`.
 1. Push the repository to GitHub.
 2. In Render, choose **New → Blueprint**, connect the repository, and apply the
    `render.yaml` configuration.
-3. Add the Gemini API key, Firebase project ID, and the complete Firebase
-   Admin service-account JSON as `FIREBASE_SERVICE_ACCOUNT` when Render prompts
-   for those values. Add the Firebase web app settings for the static site's
-   `VITE_FIREBASE_*` variables.
+3. Add the Gemini API key, Firebase project ID, Storage bucket name, and the
+   complete Firebase Admin service-account JSON as `FIREBASE_SERVICE_ACCOUNT`
+   when Render prompts for those values. Add the Firebase web app settings for
+   the static site's `VITE_FIREBASE_*` variables.
 4. Add the deployed frontend hostname to Firebase Authentication's authorized
    domains.
 5. Wait for the deploy, then open the service's `onrender.com` URL.
 
 The Blueprint uses a paid Starter web service and a 1 GB persistent disk mounted
-at `/var/data`. SQLite is configured at `/var/data/disaster_relief.db` so records
-survive deploys and restarts. Render's free web services use ephemeral storage;
-without a persistent disk, local SQLite data can be lost. Keep a separate backup
-of important production data.
+at `/var/data` for SQLite account identity mapping and private document metadata.
+User recovery data and photos are stored in Firebase. Render's free web services
+use ephemeral storage, so keep the configured persistent disk if local identity
+and document metadata must survive deploys and restarts.
 
 ## Keep the catalog trustworthy
 
@@ -210,6 +217,6 @@ backend/   Express API, SQLite schema, routes, and services
 
 In development, Vite serves the frontend and proxies `/api` to Express. In
 production, Express serves `frontend/dist` and the API from the same origin.
-The API currently serves authentication, assessment, subsidy, application,
-and aid-ledger routes. When deploying behind another reverse proxy, set
+The API serves authentication, assessment, subsidy, application, aid-ledger,
+and assessment-draft routes. When deploying behind another reverse proxy, set
 `TRUST_PROXY` to the appropriate hop count.

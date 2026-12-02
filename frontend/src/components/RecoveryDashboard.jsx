@@ -15,7 +15,6 @@ import {
   getRecoveryDashboardView,
   summarizeRecoveryDashboard
 } from '../utils/recoveryDashboard';
-import { getCaseTitle } from '../utils/caseNames';
 import { getCaseLocation } from '../utils/recoveryCaseWorkspace';
 
 function dateLabel(value) {
@@ -156,7 +155,7 @@ export default function RecoveryDashboard({
                     key={recoveryCase.case_id}
                     onClick={() => onOpenCases(recoveryCase.case_id)}
                   >
-                    <strong>{getCaseTitle(recoveryCase)}</strong>
+                    <strong>{recoveryCase.custom_name || recoveryCase.disaster_type || 'Disaster type not recorded'}</strong>
                     <span>{getCaseLocation(recoveryCase) || "Location not recorded"}</span>
                     {recoveryCase.incident_date && (
                       <span>{"Incident Date"}: {dateLabel(recoveryCase.incident_date)}</span>

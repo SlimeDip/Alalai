@@ -21,10 +21,12 @@ import {
 import { fetchAccountApplications, getApplicationProgram, getApplicationTitle } from '../utils/applicationStorage';
 import {
   deleteRecoveryCase,
+  fetchRecoveryCaseImage,
   fetchCaseDeletionImpact,
-  fetchOwnedRecoveryCases
+  fetchOwnedRecoveryCases,
+  renameRecoveryCase
 } from '../utils/assessmentApi';
-import { getCaseNames, getCaseTitle, saveCaseName } from '../utils/caseNames';
+import { getCaseTitle } from '../utils/caseNames';
 import {
   describeCaseDeletion,
   findApplicationForProgram,
@@ -365,6 +367,28 @@ function CaseDetail({
   const canPrepare = Boolean(recoveryCase.case_id);
 
   const [tab, setTab] = useState('overview');
+  const [caseImageUrl, setCaseImageUrl] = useState('');
+  const [caseImageError, setCaseImageError] = useState('');
+  useEffect(() => {
+    if (!recoveryCase.image_available) return undefined;
+    let active = true;
+    let objectUrl = '';
+    fetchRecoveryCaseImage(recoveryCase.case_id)
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setCaseImageUrl(objectUrl);
+      })
+      .catch((requestError) => {
+        if (active) setCaseImageError(requestError.message);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      setCaseImageUrl('');
+      setCaseImageError('');
+    };
+  }, [recoveryCase.case_id, recoveryCase.image_available]);
   const tabsRef = useRef(null);
   const [tabEdges, setTabEdges] = useState({ left: false, right: false });
   const updateTabEdges = useCallback(() => {
@@ -513,6 +537,15 @@ function CaseDetail({
                   )}
                 </>
               ) : <p className="card-subheading">No assessment summary is available.</p>}
+              {recoveryCase.image_available && (
+                <figure className="recovery-case-image">
+                  {caseImageUrl
+                    ? <img src={caseImageUrl} alt={recoveryCase.image_name || 'Uploaded damage photo'} />
+                    : caseImageError
+                      ? <p role="alert">{caseImageError}</p>
+                      : <p role="status">Loading uploaded damage photo…</p>}
+                </figure>
+              )}
               {detail.damageCategories.length > 0 && (
                 <div className="chip-row">
                   {detail.damageCategories.map((category, index) => (
@@ -631,7 +664,6 @@ export default function RecoveryCaseWorkspace({
   const [selectedCaseId, setSelectedCaseId] = useState('');
   const [loading, setLoading] = useState(false);
   const [applicationsLoading, setApplicationsLoading] = useState(false);
-  const [caseNames, setCaseNames] = useState(() => getCaseNames());
   const [error, setError] = useState('');
   const [applicationsError, setApplicationsError] = useState('');
   const isAccountUser = Boolean(user && !user.isGuest);
@@ -683,11 +715,19 @@ export default function RecoveryCaseWorkspace({
   );
   const selectedCase = cases.find((item) => item.case_id === selectedCaseId);
 
-  const renameCase = (caseId, name) => setCaseNames(saveCaseName(caseId, name));
+  const renameCase = async (caseId, name) => {
+    try {
+      const updated = await renameRecoveryCase(caseId, name);
+      setCases((current) => current.map((item) => (
+        item.case_id === caseId ? { ...item, custom_name: updated.custom_name } : item
+      )));
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
 
   const handleCaseDeleted = (caseId) => {
     setCases((current) => current.filter((item) => item.case_id !== caseId));
-    setCaseNames(saveCaseName(caseId, ''));
     setSelectedCaseId('');
     // Saved applications stay, but are no longer linked to the deleted case.
     setApplications((current) => current.map((application) => (
@@ -773,7 +813,7 @@ export default function RecoveryCaseWorkspace({
                     onClick={() => selectCase(recoveryCase.case_id)}
                   >
                     <span className="recovery-case-list-top">
-                      <strong>{getCaseTitle(recoveryCase, caseNames)}</strong>
+                      <strong>{getCaseTitle(recoveryCase)}</strong>
                       {recoveryCase.severity_level && <span className="sr-only">{`Severity: ${recoveryCase.severity_level}`}</span>}
                     </span>
                     <span className="recovery-case-list-meta"><MapPin size={13} aria-hidden /> {getRecoveryCaseDetailModel(recoveryCase).location || 'Location not recorded'}</span>
@@ -790,7 +830,7 @@ export default function RecoveryCaseWorkspace({
             <CaseDetail
               key={selectedCase.case_id}
               recoveryCase={selectedCase}
-              customName={caseNames[selectedCase.case_id] || ''}
+              customName={selectedCase.custom_name || ''}
               onRename={renameCase}
               applications={applications}
               applicationsLoading={applicationsLoading}

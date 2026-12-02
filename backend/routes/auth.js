@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import db from '../database.js';
 import { getFirebaseAdminApp } from '../services/firebaseAdmin.js';
+import { ensureUserRecord, mergeUserRecord } from '../services/firebaseDataStore.js';
 
 const router = express.Router();
 let firebaseAuth;
@@ -170,12 +171,37 @@ export function optionalAuthenticatedUser(req, res, next) {
   return requireAuthenticatedUser(req, res, next);
 }
 
-router.get('/me', requireAuthenticatedUser, (req, res) => {
-  const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
-  return res.json({ success: true, data: publicUser(user) });
+router.get('/me', requireAuthenticatedUser, async (req, res) => {
+  try {
+    const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
+    const profile = await ensureUserRecord('userProfiles', req.firebaseUid, req.firebaseUid, {
+      first_name: user.first_name || '',
+      middle_name: user.middle_name || '',
+      last_name: user.last_name || '',
+      mobile: user.mobile || '',
+      province: user.province || '',
+      city_municipality: user.city_municipality || '',
+      barangay: user.barangay || '',
+      purok_street: user.purok_street || '',
+      household_size: user.household_size ?? '',
+      civil_status: user.civil_status || '',
+      sex: user.sex || '',
+      birth_date: user.birth_date || '',
+      occupation: user.occupation || '',
+      beneficiary_category: user.beneficiary_category || '',
+      valid_id_number: user.valid_id_number || '',
+      spouse_name: user.spouse_name || '',
+      children_count: user.children_count ?? '',
+      email: user.email
+    });
+    return res.json({ success: true, data: publicUser({ ...user, ...profile }) });
+  } catch (error) {
+    console.error('Error fetching Firebase user profile:', error);
+    return res.status(503).json({ success: false, error: 'Unable to load your profile from Firebase.' });
+  }
 });
 
-router.patch('/me', requireAuthenticatedUser, (req, res) => {
+router.patch('/me', requireAuthenticatedUser, async (req, res) => {
   try {
     const body = req.body || {};
     const textFields = {
@@ -218,30 +244,20 @@ router.patch('/me', requireAuthenticatedUser, (req, res) => {
       || (childrenCount != null && (!Number.isInteger(childrenCount) || childrenCount < 0 || childrenCount > 100))) {
       return res.status(400).json({ success: false, error: 'Household and children counts must be valid numbers.' });
     }
-    db.prepare(`
-      UPDATE users SET
-        full_name = @full_name, first_name = @first_name, middle_name = @middle_name,
-        last_name = @last_name, mobile = @mobile, province = @province,
-        city_municipality = @city_municipality, barangay = @barangay,
-        purok_street = @purok_street, household_size = @household_size,
-        civil_status = @civil_status, sex = @sex, birth_date = @birth_date,
-        occupation = @occupation, beneficiary_category = @beneficiary_category,
-        valid_id_number = @valid_id_number, spouse_name = @spouse_name,
-        children_count = @children_count, updated_at = CURRENT_TIMESTAMP
-      WHERE user_id = @user_id
-    `).run({
+    const profile = {
       ...Object.fromEntries(Object.entries(textFields).map(([key, value]) => [key, value?.trim() || ''])),
       full_name: [textFields.first_name, textFields.middle_name, textFields.last_name]
         .filter(Boolean).map((value) => value.trim()).join(' '),
       household_size: householdSize,
       children_count: childrenCount,
-      user_id: req.user.user_id
-    });
+      updated_at: new Date().toISOString()
+    };
+    await mergeUserRecord('userProfiles', req.firebaseUid, req.firebaseUid, profile);
     const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
-    return res.json({ success: true, data: publicUser(user) });
+    return res.json({ success: true, data: publicUser({ ...user, ...profile }) });
   } catch (error) {
-    console.error('Error updating user profile:', error);
-    return res.status(500).json({ success: false, error: 'Unable to update profile.' });
+    console.error('Error updating Firebase user profile:', error);
+    return res.status(503).json({ success: false, error: 'Unable to update your profile in Firebase.' });
   }
 });
 

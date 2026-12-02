@@ -22,7 +22,15 @@ import {
   ExternalLink,
   X
 } from 'lucide-react';
-import { runDamageAssessment } from '../utils/assessmentApi';
+import {
+  deleteAssessmentDraft,
+  deleteAssessmentDraftImage,
+  fetchAssessmentDraft,
+  fetchAssessmentDraftImage,
+  runDamageAssessment,
+  saveAssessmentDraft,
+  uploadAssessmentDraftImage
+} from '../utils/assessmentApi';
 import { getAssessmentEligibilityModel, getCatalogProgramPresentation } from '../utils/subsidyPresentation';
 import LocationFields from './LocationFields';
 import ManualChecklist, { createManualState, getManualProblem, toManualPayload } from './ManualChecklist';
@@ -167,6 +175,116 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   const [errorMsg, setErrorMsg] = useState('');
   const [damageImage, setDamageImage] = useState(null);
   const [imagePreview, setImagePreview] = useState('');
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftStatus, setDraftStatus] = useState('loading');
+  const [draftError, setDraftError] = useState('');
+  const draftSaveVersion = useRef(0);
+  const imageUploadVersion = useRef(0);
+  const restoredImageRef = useRef(false);
+  const draftSaveChainRef = useRef(Promise.resolve());
+  const imageUploadChainRef = useRef(Promise.resolve());
+
+  useEffect(() => {
+    let cancelled = false;
+    setDraftReady(false);
+    setDraftStatus('loading');
+    setDraftError('');
+
+    const restoreDraft = async () => {
+      try {
+        const draft = await fetchAssessmentDraft();
+        if (cancelled) return;
+        if (draft) {
+          setFormData(draft.formData);
+          setManualState(draft.manualState || createManualState());
+          setCurrentStep(draft.currentStep);
+          setInputMethod(draft.inputMethod);
+          if (draft.image_available) {
+            const blob = await fetchAssessmentDraftImage();
+            if (cancelled) return;
+            if (blob) {
+              const file = new File([blob], draft.image_name || 'damage-photo', {
+                type: blob.type || draft.image_mime_type || 'image/jpeg'
+              });
+              setDamageImage(file);
+              setImagePreview(URL.createObjectURL(file));
+              restoredImageRef.current = true;
+            }
+          }
+        }
+        if (!cancelled) {
+          setDraftReady(true);
+          setDraftStatus('saved');
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setDraftReady(true);
+          setDraftStatus('error');
+          setDraftError(error.message);
+        }
+      }
+    };
+
+    restoreDraft();
+    return () => {
+      cancelled = true;
+      draftSaveVersion.current += 1;
+      imageUploadVersion.current += 1;
+    };
+  }, [user?.id, user?.isGuest]);
+
+  useEffect(() => {
+    if (!draftReady || result || currentStep > 2) return undefined;
+    const version = ++draftSaveVersion.current;
+    const snapshot = { currentStep, inputMethod, formData, manualState };
+    const timer = window.setTimeout(() => {
+      setDraftStatus('saving');
+      setDraftError('');
+      const save = draftSaveChainRef.current
+        .catch(() => {})
+        .then(() => saveAssessmentDraft(snapshot))
+        .then(() => {
+          if (version === draftSaveVersion.current) setDraftStatus('saved');
+        })
+        .catch((error) => {
+          if (version === draftSaveVersion.current) {
+            const detail = error.firebaseCode ? ` (${error.firebaseCode})` : '';
+            setDraftStatus('error');
+            setDraftError(`${error.message}${detail}`);
+          }
+        });
+      draftSaveChainRef.current = save;
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [currentStep, draftReady, formData, inputMethod, manualState, result]);
+
+  useEffect(() => {
+    if (!draftReady || !damageImage || result) return undefined;
+    if (restoredImageRef.current) {
+      restoredImageRef.current = false;
+      return undefined;
+    }
+
+    const version = ++imageUploadVersion.current;
+    setDraftStatus('saving');
+    setDraftError('');
+    const upload = imageUploadChainRef.current
+      .catch(() => {})
+      .then(() => uploadAssessmentDraftImage(damageImage))
+      .then(() => {
+        if (version === imageUploadVersion.current) setDraftStatus('saved');
+      })
+      .catch((error) => {
+        if (version === imageUploadVersion.current) {
+          setDraftStatus('error');
+          setDraftError(error.message);
+        }
+      });
+    imageUploadChainRef.current = upload;
+    return () => {
+      imageUploadVersion.current += 1;
+    };
+  }, [damageImage, draftReady, result]);
 
   useEffect(() => {
     if (user && !user.isGuest) {
@@ -222,6 +340,16 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     if (imagePreview) URL.revokeObjectURL(imagePreview);
     setDamageImage(null);
     setImagePreview('');
+    if (draftReady && !result) {
+      const removeImage = imageUploadChainRef.current
+        .catch(() => {})
+        .then(() => deleteAssessmentDraftImage())
+        .catch((error) => {
+          setDraftStatus('error');
+          setDraftError(error.message);
+        });
+      imageUploadChainRef.current = removeImage;
+    }
   };
 
   const goStep = (step) => {
@@ -258,6 +386,10 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     setLoading(true);
     setErrorMsg('');
     try {
+      await Promise.all([
+        draftSaveChainRef.current.catch(() => {}),
+        imageUploadChainRef.current.catch(() => {})
+      ]);
       const isManual = inputMethod === 'manual';
       const assessmentPayload = isManual
         ? {
@@ -279,6 +411,15 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
         damageImage: isManual ? null : damageImage
       });
       setResult(assessment);
+      setDraftStatus('saving');
+      try {
+        await deleteAssessmentDraft();
+        setDraftStatus('saved');
+        setDraftError('');
+      } catch (draftCleanupError) {
+        setDraftStatus('error');
+        setDraftError(`Assessment saved, but draft cleanup failed: ${draftCleanupError.message}`);
+      }
       goStep(3);
     } catch (err) {
       console.error(err);
@@ -340,6 +481,15 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             </button>
           </div>
         </div>
+      )}
+
+      {user && !user.isGuest && currentStep < 3 && (
+        <p className={`assessment-draft-status assessment-draft-status--${draftStatus}`} role="status">
+          {draftStatus === 'loading' && 'Loading your saved progress…'}
+          {draftStatus === 'saving' && 'Saving your progress to Firebase…'}
+          {draftStatus === 'saved' && 'Progress saved to your Firebase account.'}
+          {draftStatus === 'error' && `Progress sync issue: ${draftError}`}
+        </p>
       )}
 
       <div className="wizard-stepper no-print">

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { initDatabase } from './database.js';
 import authRouter, { requireAuthenticatedUser } from './routes/auth.js';
 import assessmentsRouter from './routes/assessments.js';
+import assessmentDraftsRouter from './routes/assessmentDrafts.js';
 import applicationsRouter from './routes/applications.js';
 import aidRouter from './routes/aid.js';
 import subsidiesRouter from './routes/subsidies.js';
@@ -45,6 +46,7 @@ app.use(sanitizeRequestBody);
 
 app.use('/api/auth', authRouter);
 app.use('/api/assessments', assessmentsRouter);
+app.use('/api/assessment-drafts', assessmentDraftsRouter);
 app.use('/api/subsidies', subsidiesRouter);
 app.use('/api/applications', requireAuthenticatedUser, applicationsRouter);
 app.use('/api/aid', requireAuthenticatedUser, aidRouter);

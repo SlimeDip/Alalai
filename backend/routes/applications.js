@@ -1,12 +1,19 @@
 import express from 'express';
 import crypto from 'crypto';
-import db from '../database.js';
 import { findSubsidy } from '../services/subsidyCatalog.js';
+import {
+  deleteUserRecord,
+  getUserRecord,
+  listUserRecords,
+  saveUserRecord
+} from '../services/firebaseDataStore.js';
+import { getRecoveryCase } from '../services/recoveryCaseStore.js';
 
 const router = express.Router();
 const recognizedStatuses = new Set(['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED']);
 // No authorized review routes exist, so ordinary CRUD is limited to draft/submission states.
 const userEditableStatuses = new Set(['DRAFT', 'SUBMITTED']);
+const APPLICATIONS_COLLECTION = 'applications';
 const stringFields = [
   'assessment_id',
   'case_id',
@@ -44,6 +51,17 @@ const stringFields = [
 
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function storedArray(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string' || !value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 function parseNumber(value, field, { integer = false, minimum = 0 } = {}) {
@@ -93,7 +111,7 @@ function validateHouseholdMembers(value) {
   return null;
 }
 
-function validateApplicationPayload(body, { existing = null, userId } = {}) {
+function validateApplicationPayload(body, { existing = null } = {}) {
   if (!isRecord(body)) return { error: 'Request body must be a JSON object.' };
 
   // Saved profiles store the number of children as a number, so accept a whole number here.
@@ -141,7 +159,7 @@ function validateApplicationPayload(body, { existing = null, userId } = {}) {
   const householdMembers = body.household_members_detail !== undefined
     ? body.household_members_detail
     : existing
-      ? JSON.parse(existing.household_members_detail || '[]')
+      ? storedArray(existing.household_members_detail)
       : [];
   const householdError = validateHouseholdMembers(householdMembers);
   if (householdError) return { error: householdError };
@@ -149,7 +167,7 @@ function validateApplicationPayload(body, { existing = null, userId } = {}) {
   const subsidies = body.applied_subsidies !== undefined
     ? body.applied_subsidies
     : existing
-      ? JSON.parse(existing.applied_subsidies || '[]')
+      ? storedArray(existing.applied_subsidies)
       : [];
   if (!Array.isArray(subsidies) || subsidies.some(
     (selection) => typeof selection !== 'string' || !selection.trim()
@@ -161,7 +179,7 @@ function validateApplicationPayload(body, { existing = null, userId } = {}) {
     return { error: 'Choose the aid program this application is for.' };
   }
   const existingSubsidies = existing
-    ? JSON.parse(existing.applied_subsidies || '[]')
+    ? storedArray(existing.applied_subsidies)
     : [];
   for (const selection of subsidies) {
     const reference = selection.trim();
@@ -215,12 +233,6 @@ function validateApplicationPayload(body, { existing = null, userId } = {}) {
   if (typeof caseId === 'string' && caseId.startsWith('APP-')) {
     return { error: 'case_id must identify a recovery case, not an application.' };
   }
-  if (caseId && !db.prepare(`
-    SELECT 1 FROM recovery_cases WHERE case_id = ? AND user_id = ?
-  `).get(caseId, userId)) {
-    return { error: 'The linked recovery case was not found or is not owned by this user.' };
-  }
-
   return {
     value: {
       ...optionalStrings,
@@ -269,239 +281,117 @@ function generateReferenceNumber() {
   return `NDRRMC-PH-${year}-${randomHex}`;
 }
 
-router.post('/', (req, res) => {
+function formatApplication(record) {
+  const { owner_uid: _ownerUid, _doc_id: _documentId, ...application } = record;
+  return {
+    ...application,
+    id: application.application_id,
+    assessment_id: application.case_id,
+    household_members_detail: storedArray(application.household_members_detail),
+    applied_subsidies: storedArray(application.applied_subsidies)
+  };
+}
+
+async function validateCaseOwner(caseId, ownerUid) {
+  if (!caseId) return true;
+  const record = await getRecoveryCase(caseId);
+  return record?.owner_uid === ownerUid;
+}
+
+router.post('/', async (req, res) => {
   try {
-    const validated = validateApplicationPayload(req.body, { userId: req.user.user_id });
-    if (validated.error) {
-      return res.status(400).json({ success: false, error: validated.error });
+    const validated = validateApplicationPayload(req.body);
+    if (validated.error) return res.status(400).json({ success: false, error: validated.error });
+    if (!(await validateCaseOwner(validated.value.case_id, req.firebaseUid))) {
+      return res.status(404).json({
+        success: false,
+        error: 'The linked recovery case was not found or is not owned by this user.'
+      });
     }
-    const application = validated.value;
 
-    const id = 'APP-' + crypto.randomUUID();
-    const reference_number = generateReferenceNumber();
-
-    const insert = db.prepare(`
-      INSERT INTO applications (
-        application_id, case_id, user_id, reference_number, applicant_name, applicant_age,
-        birth_date, sex, civil_status, contact_number, valid_id_type, valid_id_number,
-        occupation, beneficiary_category, representative_name, representative_relationship,
-        representative_contact, barangay_certificate_reference, spouse_name, children_count,
-        province, city_municipality, barangay, purok_street,
-        household_members_count, household_members_detail,
-        disaster_type, incident_date, damage_level, damage_summary,
-        applied_subsidies, estimated_damage_php, requested_amount_php,
-        declared_needs, rsbsa_number, agricultural_activity, farm_fishery_location,
-        land_tenure, pcic_policy_number, sworn_attestation, status
-      ) VALUES (
-        @application_id, @case_id, @user_id, @reference_number, @applicant_name, @applicant_age,
-        @birth_date, @sex, @civil_status, @contact_number, @valid_id_type, @valid_id_number,
-        @occupation, @beneficiary_category, @representative_name, @representative_relationship,
-        @representative_contact, @barangay_certificate_reference, @spouse_name, @children_count,
-        @province, @city_municipality, @barangay, @purok_street,
-        @household_members_count, @household_members_detail,
-        @disaster_type, @incident_date, @damage_level, @damage_summary,
-        @applied_subsidies, @estimated_damage_php, @requested_amount_php,
-        @declared_needs, @rsbsa_number, @agricultural_activity, @farm_fishery_location,
-        @land_tenure, @pcic_policy_number, @sworn_attestation, @status
-      )
-    `);
-
-    insert.run({
+    const id = `APP-${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    const record = {
       application_id: id,
-      case_id: application.case_id,
-      user_id: req.user.user_id,
-      reference_number,
-      ...application,
-      household_members_detail: JSON.stringify(application.household_members_detail),
-      applied_subsidies: JSON.stringify(application.applied_subsidies)
-    });
-
-    const created = db.prepare('SELECT * FROM applications WHERE application_id = ?').get(id);
-
-    res.status(201).json({
+      reference_number: generateReferenceNumber(),
+      ...validated.value,
+      created_at: now,
+      updated_at: now
+    };
+    await saveUserRecord(APPLICATIONS_COLLECTION, id, req.firebaseUid, record);
+    return res.status(201).json({
       success: true,
       message: 'Disaster aid application slip saved successfully.',
-      data: {
-        ...created,
-        id: created.application_id,
-        assessment_id: created.case_id,
-        household_members_detail: JSON.parse(created.household_members_detail || '[]'),
-        applied_subsidies: JSON.parse(created.applied_subsidies || '[]')
-      }
+      data: formatApplication(record)
     });
   } catch (error) {
-    console.error('Error creating application:', error);
-    res.status(500).json({ success: false, error: 'Database error saving application.' });
+    console.error('Error creating Firestore application:', error);
+    return res.status(503).json({ success: false, error: 'Unable to save application to Firebase.' });
   }
 });
 
-router.put('/:id', (req, res) => {
+router.put('/:id', async (req, res) => {
   try {
-    const { id } = req.params;
-    const existing = db.prepare(`
-      SELECT * FROM applications
-      WHERE application_id = ? AND user_id = ?
-    `).get(id, req.user.user_id);
-    if (!existing) {
-      return res.status(404).json({ success: false, error: 'Application not found.' });
-    }
-
-    const userEditableStatuses = new Set(['DRAFT', 'SUBMITTED']);
+    const existing = await getUserRecord(APPLICATIONS_COLLECTION, req.params.id, req.firebaseUid);
+    if (!existing) return res.status(404).json({ success: false, error: 'Application not found.' });
     if (!userEditableStatuses.has(existing.status)) {
       return res.status(403).json({ success: false, error: 'Applications under review or approved cannot be modified.' });
     }
-
-    const validated = validateApplicationPayload(req.body, {
-      existing,
-      userId: req.user.user_id
-    });
-    if (validated.error) {
-      return res.status(400).json({ success: false, error: validated.error });
+    const validated = validateApplicationPayload(req.body, { existing });
+    if (validated.error) return res.status(400).json({ success: false, error: validated.error });
+    if (!(await validateCaseOwner(validated.value.case_id, req.firebaseUid))) {
+      return res.status(404).json({
+        success: false,
+        error: 'The linked recovery case was not found or is not owned by this user.'
+      });
     }
-    const application = validated.value;
-
-    const update = db.prepare(`
-      UPDATE applications SET
-        case_id = @case_id,
-        applicant_name = @applicant_name,
-        applicant_age = @applicant_age,
-        birth_date = @birth_date,
-        sex = @sex,
-        civil_status = @civil_status,
-        contact_number = @contact_number,
-        valid_id_type = @valid_id_type,
-        valid_id_number = @valid_id_number,
-        occupation = @occupation,
-        beneficiary_category = @beneficiary_category,
-        representative_name = @representative_name,
-        representative_relationship = @representative_relationship,
-        representative_contact = @representative_contact,
-        barangay_certificate_reference = @barangay_certificate_reference,
-        spouse_name = @spouse_name,
-        children_count = @children_count,
-        province = @province,
-        city_municipality = @city_municipality,
-        barangay = @barangay,
-        purok_street = @purok_street,
-        household_members_count = @household_members_count,
-        household_members_detail = @household_members_detail,
-        disaster_type = @disaster_type,
-        incident_date = @incident_date,
-        damage_level = @damage_level,
-        damage_summary = @damage_summary,
-        applied_subsidies = @applied_subsidies,
-        estimated_damage_php = @estimated_damage_php,
-        requested_amount_php = @requested_amount_php,
-        declared_needs = @declared_needs,
-        rsbsa_number = @rsbsa_number,
-        agricultural_activity = @agricultural_activity,
-        farm_fishery_location = @farm_fishery_location,
-        land_tenure = @land_tenure,
-        pcic_policy_number = @pcic_policy_number,
-        sworn_attestation = @sworn_attestation,
-        status = @status,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE application_id = @id AND user_id = @user_id
-    `);
-
-    update.run({
-      id,
-      user_id: req.user.user_id,
-      ...application,
-      household_members_detail: JSON.stringify(application.household_members_detail),
-      applied_subsidies: JSON.stringify(application.applied_subsidies)
-    });
-
-    const updated = db.prepare('SELECT * FROM applications WHERE application_id = ?').get(id);
-
-    res.json({
+    const updated = { ...existing, ...validated.value, updated_at: new Date().toISOString() };
+    await saveUserRecord(APPLICATIONS_COLLECTION, req.params.id, req.firebaseUid, updated);
+    return res.json({
       success: true,
       message: 'Application updated successfully.',
-      data: {
-        ...updated,
-        id: updated.application_id,
-        assessment_id: updated.case_id,
-        household_members_detail: JSON.parse(updated.household_members_detail || '[]'),
-        applied_subsidies: JSON.parse(updated.applied_subsidies || '[]')
-      }
+      data: formatApplication(updated)
     });
   } catch (error) {
-    console.error('Error updating application:', error);
-    res.status(500).json({ success: false, error: 'Database error updating application.' });
+    console.error('Error updating Firestore application:', error);
+    return res.status(503).json({ success: false, error: 'Unable to update application in Firebase.' });
   }
 });
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
-    const offset = (page - 1) * limit;
-
-    const countRow = db.prepare(`
-      SELECT COUNT(*) as total FROM applications WHERE user_id = ?
-    `).get(req.user.user_id);
-    const total = countRow ? countRow.total : 0;
-
-    const rows = db.prepare(`
-      SELECT * FROM applications
-      WHERE user_id = ?
-      ORDER BY created_at DESC
-      LIMIT ? OFFSET ?
-    `).all(req.user.user_id, limit, offset);
-
-    const formatted = rows.map(r => ({
-      ...r,
-      id: r.application_id,
-      assessment_id: r.case_id,
-      household_members_detail: JSON.parse(r.household_members_detail || '[]'),
-      applied_subsidies: JSON.parse(r.applied_subsidies || '[]')
-    }));
-
-    res.json({
+    const rows = await listUserRecords(APPLICATIONS_COLLECTION, req.firebaseUid);
+    rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    const total = rows.length;
+    const formatted = rows.slice((page - 1) * limit, page * limit).map(formatApplication);
+    return res.json({
       success: true,
       count: formatted.length,
       data: formatted,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit)
-      }
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
     });
   } catch (error) {
-    console.error('Error fetching applications:', error);
-    res.status(500).json({ success: false, error: 'Database error fetching applications.' });
+    console.error('Error fetching Firestore applications:', error);
+    return res.status(503).json({ success: false, error: 'Unable to fetch applications from Firebase.' });
   }
 });
 
-router.get('/:id', (req, res) => {
+router.get('/:id', async (req, res) => {
   try {
-    const row = db.prepare(`
-      SELECT * FROM applications
-      WHERE application_id = ? AND user_id = ?
-    `).get(req.params.id, req.user.user_id);
-    if (!row) {
-      return res.status(404).json({ success: false, error: 'Application record not found.' });
-    }
-    const formatted = {
-      ...row,
-      id: row.application_id,
-      assessment_id: row.case_id,
-      household_members_detail: JSON.parse(row.household_members_detail || '[]'),
-      applied_subsidies: JSON.parse(row.applied_subsidies || '[]')
-    };
-    res.json({ success: true, data: formatted });
+    const record = await getUserRecord(APPLICATIONS_COLLECTION, req.params.id, req.firebaseUid);
+    if (!record) return res.status(404).json({ success: false, error: 'Application record not found.' });
+    return res.json({ success: true, data: formatApplication(record) });
   } catch (error) {
-    console.error('Error fetching application:', error);
-    res.status(500).json({ success: false, error: 'Database error fetching application.' });
+    console.error('Error fetching Firestore application:', error);
+    return res.status(503).json({ success: false, error: 'Unable to fetch application from Firebase.' });
   }
 });
 
 const APPLICATION_NAME_MAX_LENGTH = 80;
 
-// Rename a saved application. The name is only a personal label shown instead of the
-// reference number, so it is allowed in any status and never touches the application's content.
-router.patch('/:id/name', (req, res) => {
+router.patch('/:id/name', async (req, res) => {
   try {
     if (!isRecord(req.body) || (req.body.name != null && typeof req.body.name !== 'string')) {
       return res.status(400).json({ success: false, error: 'name must be a string.' });
@@ -513,46 +403,29 @@ router.patch('/:id/name', (req, res) => {
         error: `name must be at most ${APPLICATION_NAME_MAX_LENGTH} characters.`
       });
     }
-
-    const result = db.prepare(`
-      UPDATE applications SET application_name = ?
-      WHERE application_id = ? AND user_id = ?
-    `).run(name || null, req.params.id, req.user.user_id);
-    if (result.changes === 0) {
-      return res.status(404).json({ success: false, error: 'Application not found.' });
-    }
-
-    const row = db.prepare('SELECT * FROM applications WHERE application_id = ?').get(req.params.id);
-    res.json({
+    const existing = await getUserRecord(APPLICATIONS_COLLECTION, req.params.id, req.firebaseUid);
+    if (!existing) return res.status(404).json({ success: false, error: 'Application not found.' });
+    const updated = { ...existing, application_name: name || null, updated_at: new Date().toISOString() };
+    await saveUserRecord(APPLICATIONS_COLLECTION, req.params.id, req.firebaseUid, updated);
+    return res.json({
       success: true,
       message: name ? 'Application renamed.' : 'Application name cleared.',
-      data: {
-        ...row,
-        id: row.application_id,
-        assessment_id: row.case_id,
-        household_members_detail: JSON.parse(row.household_members_detail || '[]'),
-        applied_subsidies: JSON.parse(row.applied_subsidies || '[]')
-      }
+      data: formatApplication(updated)
     });
   } catch (error) {
-    console.error('Error renaming application:', error);
-    res.status(500).json({ success: false, error: 'Database error renaming application.' });
+    console.error('Error renaming Firestore application:', error);
+    return res.status(503).json({ success: false, error: 'Unable to rename application in Firebase.' });
   }
 });
 
-router.delete('/:id', (req, res) => {
+router.delete('/:id', async (req, res) => {
   try {
-    const result = db.prepare(`
-      DELETE FROM applications
-      WHERE application_id = ? AND user_id = ?
-    `).run(req.params.id, req.user.user_id);
-    if (result.changes === 0) {
-      return res.status(404).json({ success: false, error: 'Application not found.' });
-    }
-    res.json({ success: true, message: 'Application deleted.' });
+    const deleted = await deleteUserRecord(APPLICATIONS_COLLECTION, req.params.id, req.firebaseUid);
+    if (!deleted) return res.status(404).json({ success: false, error: 'Application not found.' });
+    return res.json({ success: true, message: 'Application deleted.' });
   } catch (error) {
-    console.error('Error deleting application:', error);
-    res.status(500).json({ success: false, error: 'Database error deleting application.' });
+    console.error('Error deleting Firestore application:', error);
+    return res.status(503).json({ success: false, error: 'Unable to delete application from Firebase.' });
   }
 });
 

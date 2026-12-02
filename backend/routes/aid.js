@@ -1,6 +1,12 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import db from '../database.js';
+import {
+  deleteUserRecord,
+  getUserRecord,
+  listUserRecords,
+  saveUserRecord
+} from '../services/firebaseDataStore.js';
+import { getRecoveryCase } from '../services/recoveryCaseStore.js';
 
 const router = express.Router();
 
@@ -105,130 +111,102 @@ function validate(body, existing = null) {
   };
 }
 
-function validateRelationships(value, userId) {
-  if (!db.prepare(`
-    SELECT 1 FROM recovery_cases WHERE case_id = ? AND user_id = ?
-  `).get(value.case_id, userId)) {
-    return 'Recovery case not found.';
-  }
-  return null;
+async function validateRelationships(value, ownerUid) {
+  const record = await getRecoveryCase(value.case_id);
+  return record?.owner_uid === ownerUid ? null : 'Recovery case not found.';
 }
 
-router.get('/', (req, res) => {
+function summarize(records) {
+  const inKind = records.filter((record) => record.aid_type === 'IN_KIND');
+  const valuedInKind = inKind.filter((record) => record.estimated_value_php != null);
+  return {
+    cash_total_php: records.reduce(
+      (total, record) => total + (record.aid_type === 'CASH' ? Number(record.amount_php) || 0 : 0),
+      0
+    ),
+    in_kind_entries: inKind.length,
+    in_kind_estimated_value_php: valuedInKind.length ? valuedInKind.reduce(
+      (total, record) => total + (Number(record.estimated_value_php) || 0),
+      0
+    ) : null,
+    valued_in_kind_entries: valuedInKind.length
+  };
+}
+
+function publicAidRecord(record) {
+  const { owner_uid: _ownerUid, _doc_id: _documentId, ...aidRecord } = record;
+  return aidRecord;
+}
+
+router.get('/', async (req, res) => {
   try {
     const caseId = req.query.case_id || null;
-    if (caseId && !db.prepare(`
-      SELECT 1 FROM recovery_cases WHERE case_id = ? AND user_id = ?
-    `).get(caseId, req.user.user_id)) {
-      return res.status(404).json({ success: false, error: 'Recovery case not found.' });
-    }
-    const rows = db.prepare(`
-      SELECT * FROM aid_ledger
-      WHERE user_id = ? AND (? IS NULL OR case_id = ?)
-      ORDER BY received_on DESC, created_at DESC
-    `).all(req.user.user_id, caseId, caseId);
-    const summary = db.prepare(`
-      SELECT
-        COALESCE(SUM(CASE WHEN aid_type = 'CASH' THEN amount_php ELSE 0 END), 0) AS cash_total_php,
-        SUM(CASE WHEN aid_type = 'IN_KIND' THEN 1 ELSE 0 END) AS in_kind_entries,
-        SUM(CASE WHEN aid_type = 'IN_KIND' THEN estimated_value_php ELSE 0 END) AS in_kind_estimated_value_php,
-        SUM(CASE WHEN aid_type = 'IN_KIND' AND estimated_value_php IS NOT NULL THEN 1 ELSE 0 END) AS valued_in_kind_entries
-      FROM aid_ledger
-      WHERE user_id = ? AND (? IS NULL OR case_id = ?)
-    `).get(req.user.user_id, caseId, caseId);
-    res.json({
-      success: true,
-      data: rows,
-      summary: {
-        cash_total_php: summary.cash_total_php,
-        in_kind_entries: summary.in_kind_entries || 0,
-        in_kind_estimated_value_php: summary.in_kind_estimated_value_php,
-        valued_in_kind_entries: summary.valued_in_kind_entries || 0
+    if (caseId) {
+      const relationshipError = await validateRelationships({ case_id: caseId }, req.firebaseUid);
+      if (relationshipError) {
+        return res.status(404).json({ success: false, error: relationshipError });
       }
+    }
+    const records = await listUserRecords('aidLedger', req.firebaseUid, {
+      field: caseId ? 'case_id' : null,
+      value: caseId
+    });
+    records.sort((a, b) => String(b.received_on).localeCompare(String(a.received_on))
+      || String(b.created_at).localeCompare(String(a.created_at)));
+    return res.json({
+      success: true,
+      data: records.map(publicAidRecord),
+      summary: summarize(records)
     });
   } catch (error) {
-    console.error('Error fetching aid ledger:', error);
-    res.status(500).json({ success: false, error: 'Unable to fetch aid records.' });
+    console.error('Error fetching Firestore aid ledger:', error);
+    return res.status(503).json({ success: false, error: 'Unable to fetch aid records from Firebase.' });
   }
 });
 
-router.post('/', (req, res) => {
+router.post('/', async (req, res) => {
   try {
     const validated = validate(req.body);
     if (validated.error) return res.status(400).json({ success: false, error: validated.error });
-    const relationshipError = validateRelationships(validated.value, req.user.user_id);
+    const relationshipError = await validateRelationships(validated.value, req.firebaseUid);
     if (relationshipError) return res.status(404).json({ success: false, error: relationshipError });
 
     const id = `AID-${crypto.randomUUID()}`;
-    db.prepare(`
-      INSERT INTO aid_ledger (
-        aid_id, user_id, case_id, aid_type,
-        assistance_description, amount_php, quantity, estimated_value_php,
-        source, received_on, notes
-      ) VALUES (
-        @aid_id, @user_id, @case_id, @aid_type,
-        @assistance_description, @amount_php, @quantity, @estimated_value_php,
-        @source, @received_on, @notes
-      )
-    `).run({ aid_id: id, user_id: req.user.user_id, ...validated.value });
-    const created = db.prepare(`
-      SELECT * FROM aid_ledger WHERE aid_id = ? AND user_id = ?
-    `).get(id, req.user.user_id);
-    res.status(201).json({ success: true, data: created });
+    const now = new Date().toISOString();
+    const created = { aid_id: id, ...validated.value, created_at: now, updated_at: now };
+    await saveUserRecord('aidLedger', id, req.firebaseUid, created);
+    return res.status(201).json({ success: true, data: publicAidRecord(created) });
   } catch (error) {
-    console.error('Error creating aid record:', error);
-    res.status(500).json({ success: false, error: 'Unable to save aid record.' });
+    console.error('Error creating Firestore aid record:', error);
+    return res.status(503).json({ success: false, error: 'Unable to save aid record to Firebase.' });
   }
 });
 
-router.put('/:id', (req, res) => {
+router.put('/:id', async (req, res) => {
   try {
-    const existing = db.prepare(`
-      SELECT * FROM aid_ledger WHERE aid_id = ? AND user_id = ?
-    `).get(req.params.id, req.user.user_id);
+    const existing = await getUserRecord('aidLedger', req.params.id, req.firebaseUid);
     if (!existing) return res.status(404).json({ success: false, error: 'Aid record not found.' });
     const validated = validate(req.body, existing);
     if (validated.error) return res.status(400).json({ success: false, error: validated.error });
-    const relationshipError = validateRelationships(validated.value, req.user.user_id);
+    const relationshipError = await validateRelationships(validated.value, req.firebaseUid);
     if (relationshipError) return res.status(404).json({ success: false, error: relationshipError });
-    db.prepare(`
-      UPDATE aid_ledger SET
-        case_id = @case_id,
-        aid_type = @aid_type,
-        assistance_description = @assistance_description,
-        amount_php = @amount_php,
-        quantity = @quantity,
-        estimated_value_php = @estimated_value_php,
-        source = @source,
-        received_on = @received_on,
-        notes = @notes,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE aid_id = @aid_id AND user_id = @user_id
-    `).run({
-      aid_id: req.params.id,
-      user_id: req.user.user_id,
-      ...validated.value
-    });
-    const updated = db.prepare(`
-      SELECT * FROM aid_ledger WHERE aid_id = ? AND user_id = ?
-    `).get(req.params.id, req.user.user_id);
-    res.json({ success: true, data: updated });
+    const updated = { ...existing, ...validated.value, updated_at: new Date().toISOString() };
+    await saveUserRecord('aidLedger', req.params.id, req.firebaseUid, updated);
+    return res.json({ success: true, data: publicAidRecord(updated) });
   } catch (error) {
-    console.error('Error updating aid record:', error);
-    res.status(500).json({ success: false, error: 'Unable to update aid record.' });
+    console.error('Error updating Firestore aid record:', error);
+    return res.status(503).json({ success: false, error: 'Unable to update aid record in Firebase.' });
   }
 });
 
-router.delete('/:id', (req, res) => {
+router.delete('/:id', async (req, res) => {
   try {
-    const result = db.prepare(`
-      DELETE FROM aid_ledger WHERE aid_id = ? AND user_id = ?
-    `).run(req.params.id, req.user.user_id);
-    if (!result.changes) return res.status(404).json({ success: false, error: 'Aid record not found.' });
-    res.json({ success: true });
+    const deleted = await deleteUserRecord('aidLedger', req.params.id, req.firebaseUid);
+    if (!deleted) return res.status(404).json({ success: false, error: 'Aid record not found.' });
+    return res.json({ success: true });
   } catch (error) {
-    console.error('Error deleting aid record:', error);
-    res.status(500).json({ success: false, error: 'Unable to delete aid record.' });
+    console.error('Error deleting Firestore aid record:', error);
+    return res.status(503).json({ success: false, error: 'Unable to delete aid record from Firebase.' });
   }
 });
 
