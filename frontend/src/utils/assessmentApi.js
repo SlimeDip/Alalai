@@ -82,34 +82,6 @@ export async function saveAssessmentDraft(draft) {
   return result.data;
 }
 
-export async function uploadAssessmentDraftImage(file) {
-  const body = new FormData();
-  body.append('damageImage', file);
-  const response = await apiFetch('/api/assessment-drafts/current/image', {
-    method: 'POST',
-    body
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || !result.success) {
-    throw new Error(result.error || 'Unable to save your draft photo.');
-  }
-  return result.data;
-}
-
-export async function fetchAssessmentDraftImage() {
-  const response = await apiFetch('/api/assessment-drafts/current/image');
-  if (response.status === 404) return null;
-  if (!response.ok) {
-    const result = await response.json().catch(() => ({}));
-    throw new Error(result.error || 'Unable to load your draft photo.');
-  }
-  return response.blob();
-}
-
-export async function deleteAssessmentDraftImage() {
-  await caseRequest('/api/assessment-drafts/current/image', { method: 'DELETE' });
-}
-
 export async function deleteAssessmentDraft() {
   await caseRequest('/api/assessment-drafts/current', { method: 'DELETE' });
 }

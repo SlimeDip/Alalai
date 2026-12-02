@@ -85,11 +85,13 @@ export async function load(url, context, nextLoad) {
         return false;
       }
 
-      export async function analyzeDisasterDamage({ disasterType }) {
+      export async function analyzeDisasterDamage({ disasterType, image }) {
         const analysis = {
           severity_level: 'Moderate',
           severity_score: 60,
-          damage_summary: 'Synthetic test-only assessment: moderate typhoon roof damage.',
+          damage_summary: image
+            ? 'Synthetic test-only assessment: temporary image received.'
+            : 'Synthetic test-only assessment: moderate typhoon roof damage.',
           damage_categories: ['structural_roofing'],
           estimated_cost_min: 6000,
           estimated_cost_max: 12000,

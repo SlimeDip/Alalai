@@ -199,6 +199,7 @@ before(async () => {
       DISASTER_RELIEF_DB_PATH: databasePath,
       PRIVATE_DOCUMENTS_DIR: privateDocumentDirectory,
       NODE_ENV: 'test',
+      FIREBASE_STORAGE_BUCKET: '',
       FIREBASE_PROJECT_ID: 'alalai-test-project',
       ALALAI_E2E_TEST_ROOT: temporaryDirectory,
       ALALAI_E2E_BACKEND_DIR: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
@@ -380,6 +381,28 @@ test('authenticated assessments retain the signed-in owner and matcher explanati
     item_category: 'structural_roofing',
     description: 'Synthetic test roof damage.'
   }]);
+});
+
+test('AI assessment photos are analyzed temporarily without Firebase Storage', async () => {
+  const form = new FormData();
+  form.append('disasterType', 'Typhoon');
+  form.append('damageDescription', 'Synthetic test roof damage.');
+  form.append('damageImage', new Blob(['temporary image bytes'], { type: 'image/png' }), 'roof.png');
+  const response = await fetch(`${baseUrl}/api/assessments`, {
+    method: 'POST',
+    headers: { Cookie: cookie, 'X-CSRF-Token': csrfToken },
+    body: form
+  });
+  const result = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.match(result.data.damage_summary, /temporary image received/);
+  assert.equal(result.data.image_available, false);
+
+  const imageResponse = await fetch(`${baseUrl}/api/assessments/${result.data.case_id}/image`, {
+    headers: { Cookie: cookie, 'X-CSRF-Token': csrfToken }
+  });
+  assert.equal(imageResponse.status, 404);
 });
 
 test('authenticated applications persist, update in place, retain case data, and enforce ownership', async () => {

@@ -20,8 +20,7 @@ import {
 } from '../services/firebaseDataStore.js';
 import {
   deletePrivateImage,
-  readPrivateImage,
-  uploadPrivateImage
+  readPrivateImage
 } from '../services/firebaseStorage.js';
 
 const router = express.Router();
@@ -328,36 +327,15 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
       updated_at: createdAt
     }));
 
-    let imageStoragePath = null;
-    stage = 'firebase-storage';
-    if (req.file) {
-      stage = 'firestore-save';
-      try {
-        imageStoragePath = await uploadPrivateImage({
-          ownerUid: req.firebaseUid,
-          folder: 'case-images',
-          recordId: assessmentId,
-          file: req.file
-        });
-      } catch (error) {
-        console.error('Unable to save recovery case image to Firebase Storage:', error);
-        return res.status(503).json({
-          success: false,
-          code: 'FIREBASE_STORAGE_SAVE_FAILED',
-          firebaseCode: error.code || 'unknown',
-          error: 'The analysis could not save its photo to Firebase Storage. Check the backend Storage bucket configuration.'
-        });
-      }
-    }
-
+    stage = 'firestore-save';
     try {
       await saveRecoveryCase({
         case_id: assessmentId,
         owner_uid: req.firebaseUid,
         custom_name: null,
-        image_storage_path: imageStoragePath,
-        image_mime_type: req.file?.mimetype || null,
-        image_name: req.file?.originalname.split(/[\\/]/).pop().slice(0, 120) || null,
+        image_storage_path: null,
+        image_mime_type: null,
+        image_name: null,
         applicant_name: applicantName,
         contact_number: contactNumber,
         disaster_type: disasterType,
@@ -385,13 +363,6 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
         recovery_plans: recoveryPlans
       });
     } catch (error) {
-      if (imageStoragePath) {
-        try {
-          await deletePrivateImage(imageStoragePath);
-        } catch (cleanupError) {
-          console.error('Unable to clean up an unlinked recovery case image:', cleanupError);
-        }
-      }
       console.error('Unable to save recovery case to Firestore:', error);
       const permissionDenied = isFirestorePermissionDenied(error);
       return res.status(503).json({
@@ -414,7 +385,7 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
         incident_date: incidentDate,
         location,
         applicant_name: applicantName,
-        image_available: Boolean(imageStoragePath),
+        image_available: false,
         ...assessmentResult
       }
     });

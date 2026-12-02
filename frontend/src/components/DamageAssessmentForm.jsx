@@ -24,12 +24,9 @@ import {
 } from 'lucide-react';
 import {
   deleteAssessmentDraft,
-  deleteAssessmentDraftImage,
   fetchAssessmentDraft,
-  fetchAssessmentDraftImage,
   runDamageAssessment,
-  saveAssessmentDraft,
-  uploadAssessmentDraftImage
+  saveAssessmentDraft
 } from '../utils/assessmentApi';
 import { getAssessmentEligibilityModel, getCatalogProgramPresentation } from '../utils/subsidyPresentation';
 import LocationFields from './LocationFields';
@@ -179,10 +176,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   const [draftStatus, setDraftStatus] = useState('loading');
   const [draftError, setDraftError] = useState('');
   const draftSaveVersion = useRef(0);
-  const imageUploadVersion = useRef(0);
-  const restoredImageRef = useRef(false);
   const draftSaveChainRef = useRef(Promise.resolve());
-  const imageUploadChainRef = useRef(Promise.resolve());
 
   useEffect(() => {
     let cancelled = false;
@@ -199,18 +193,6 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
           setManualState(draft.manualState || createManualState());
           setCurrentStep(draft.currentStep);
           setInputMethod(draft.inputMethod);
-          if (draft.image_available) {
-            const blob = await fetchAssessmentDraftImage();
-            if (cancelled) return;
-            if (blob) {
-              const file = new File([blob], draft.image_name || 'damage-photo', {
-                type: blob.type || draft.image_mime_type || 'image/jpeg'
-              });
-              setDamageImage(file);
-              setImagePreview(URL.createObjectURL(file));
-              restoredImageRef.current = true;
-            }
-          }
         }
         if (!cancelled) {
           setDraftReady(true);
@@ -229,7 +211,6 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     return () => {
       cancelled = true;
       draftSaveVersion.current += 1;
-      imageUploadVersion.current += 1;
     };
   }, [user?.id, user?.isGuest]);
 
@@ -257,34 +238,6 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     }, 600);
     return () => window.clearTimeout(timer);
   }, [currentStep, draftReady, formData, inputMethod, manualState, result]);
-
-  useEffect(() => {
-    if (!draftReady || !damageImage || result) return undefined;
-    if (restoredImageRef.current) {
-      restoredImageRef.current = false;
-      return undefined;
-    }
-
-    const version = ++imageUploadVersion.current;
-    setDraftStatus('saving');
-    setDraftError('');
-    const upload = imageUploadChainRef.current
-      .catch(() => {})
-      .then(() => uploadAssessmentDraftImage(damageImage))
-      .then(() => {
-        if (version === imageUploadVersion.current) setDraftStatus('saved');
-      })
-      .catch((error) => {
-        if (version === imageUploadVersion.current) {
-          setDraftStatus('error');
-          setDraftError(error.message);
-        }
-      });
-    imageUploadChainRef.current = upload;
-    return () => {
-      imageUploadVersion.current += 1;
-    };
-  }, [damageImage, draftReady, result]);
 
   useEffect(() => {
     if (user && !user.isGuest) {
@@ -340,16 +293,6 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     if (imagePreview) URL.revokeObjectURL(imagePreview);
     setDamageImage(null);
     setImagePreview('');
-    if (draftReady && !result) {
-      const removeImage = imageUploadChainRef.current
-        .catch(() => {})
-        .then(() => deleteAssessmentDraftImage())
-        .catch((error) => {
-          setDraftStatus('error');
-          setDraftError(error.message);
-        });
-      imageUploadChainRef.current = removeImage;
-    }
   };
 
   const goStep = (step) => {
@@ -386,10 +329,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     setLoading(true);
     setErrorMsg('');
     try {
-      await Promise.all([
-        draftSaveChainRef.current.catch(() => {}),
-        imageUploadChainRef.current.catch(() => {})
-      ]);
+      await draftSaveChainRef.current.catch(() => {});
       const isManual = inputMethod === 'manual';
       const assessmentPayload = isManual
         ? {
@@ -643,7 +583,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
                   </div>
                   <div className="form-group">
                     <label className="form-label">{"Add a damage photo · optional"}</label>
-                    <p className="field-help">{"JPG, PNG or WebP, up to 8 MB. The photo must match the selected disaster."}</p>
+                    <p className="field-help">{"JPG, PNG or WebP, up to 8 MB. The photo is sent for this analysis only and is not saved with your case or draft."}</p>
                     {!damageImage ? (
                       <label className="upload-drop">
                         <ImagePlus size={24} aria-hidden />

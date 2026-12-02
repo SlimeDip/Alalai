@@ -46,7 +46,7 @@ Always verify current program details with the linked official source.
 | --- | --- |
 | Web app | React, Vite |
 | API | Node.js, Express |
-| Account data | Cloud Firestore and Firebase Storage |
+| Account data | Cloud Firestore |
 | Account identity mapping | SQLite |
 | Authentication | Firebase Authentication |
 | AI assessment | Google Gemini |
@@ -59,7 +59,7 @@ Always verify current program details with the linked official source.
 - A modern browser
 - A Gemini API key for AI-assisted assessments
 - A Firebase project with Email/Password, Google, and Anonymous sign-in enabled,
-  Cloud Firestore, and Firebase Storage
+  and Cloud Firestore
 
 ### Install dependencies
 
@@ -73,15 +73,14 @@ npm run install:all
 
 Register a web app in Firebase. Enable **Authentication → Sign-in method →
 Email/Password**, **Google**, and **Anonymous**. Create the default Cloud
-Firestore database and enable the default Storage bucket in the Firebase
-console. Put the web app settings, backend settings, and Gemini key in the
+Firestore database in the Firebase console. Put the web app settings, backend
+settings, and Gemini key in the
 repository-root `.env`: copy
 [`.env.example`](.env.example) to `.env` and replace its placeholders.
 
 ```env
 PORT=5000
 FIREBASE_PROJECT_ID=your-project-id
-FIREBASE_STORAGE_BUCKET=your-project-id.firebasestorage.app
 GOOGLE_APPLICATION_CREDENTIALS=C:\path\to\firebase-service-account.json
 GEMINI_API_KEY=your-gemini-api-key
 
@@ -92,8 +91,7 @@ VITE_FIREBASE_APP_ID=your-firebase-web-app-id
 ```
 
 Vite reads the `VITE_FIREBASE_*` values from the same root `.env`; the backend
-uses `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, and the Firebase Admin
-service-account file.
+uses `FIREBASE_PROJECT_ID` and the Firebase Admin service-account file.
 `GOOGLE_APPLICATION_CREDENTIALS` accepts an absolute path or a path relative
 to the repository root. Store the service-account file outside the repository,
 keep it private, and never commit `.env` files. The Firebase web config is
@@ -108,15 +106,14 @@ message before the account can be linked.
 
 Guest sessions use Firebase Anonymous Authentication. Recovery cases, profiles,
 applications, aid ledger entries, and assessment drafts are saved to Cloud
-Firestore under the verified Firebase UID. Assessment photos and draft photos
-are stored privately in Firebase Storage and served through authenticated API
-routes. Signing in with a Google or email account transfers the guest's saved
-records after verifying both sessions.
+Firestore under the verified Firebase UID. Photos attached to AI assessments
+are sent to Gemini for analysis and are not saved with the draft or case.
+Signing in with a Google or email account transfers the guest's saved records
+after verifying both sessions.
 
 The backend service account needs the **Cloud Datastore User**
 (`roles/datastore.user`) role on the Firebase project to read and write Cloud
-Firestore, plus permission to write Firebase Storage objects. Browser clients
-do not access either database directly;
+Firestore. Browser clients do not access the database directly;
 keep the Admin credential private. Since the backend uses the Admin SDK,
 Firestore and Storage Security Rules can deny direct client access:
 
@@ -188,7 +185,7 @@ the same origin, and checks `/api/health`.
 1. Push the repository to GitHub.
 2. In Render, choose **New → Blueprint**, connect the repository, and apply the
    `render.yaml` configuration.
-3. Add the Gemini API key, Firebase project ID, Storage bucket name, and the
+3. Add the Gemini API key, Firebase project ID, and the
    complete Firebase Admin service-account JSON as `FIREBASE_SERVICE_ACCOUNT`
    when Render prompts for those values. Add the Firebase web app settings for
    the static site's `VITE_FIREBASE_*` variables.
