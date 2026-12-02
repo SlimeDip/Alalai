@@ -811,6 +811,7 @@ body {
 
 .auth-sheet .error-banner,
 .auth-sheet .auth-notice,
+.auth-sheet .auth-google-action,
 .auth-sheet .auth-mode-toggle {
   margin: 14px 26px 0;
 }
@@ -1019,6 +1020,25 @@ body {
   font-size: 14px;
 }
 
+.auth-google-action {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1px solid #d5dce2;
+  border-radius: 10px;
+  background: #fff;
+  color: #263445;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.auth-google-action:hover:not(:disabled) { background: #f7f9fa; }
+.auth-google-action:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.auth-google-action:disabled { cursor: wait; opacity: .7; }
+.auth-google-icon { width: 18px; height: 18px; }
+
 .auth-close-btn:hover {
   background: #e5ebef;
   color: #24313d;
@@ -1069,6 +1089,7 @@ body {
 
   .auth-sheet .error-banner,
   .auth-sheet .auth-notice,
+  .auth-sheet .auth-google-action,
   .auth-sheet .auth-mode-toggle {
     margin-right: 18px;
     margin-left: 18px;
@@ -3314,6 +3335,8 @@ html.dark .disaster-card.selected .disaster-card-check { border-color: #7692ff; 
 /* ---------- Sign in: remember email ---------- */
 .auth-remember { display: flex; align-items: center; gap: 8px; margin: -2px 0 4px; font-size: 13px; color: var(--slate-600); cursor: pointer; }
 .auth-remember input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+html.dark .auth-google-action { border-color: #525252; background: #242424; color: #f8fafc; }
+html.dark .auth-google-action:hover:not(:disabled) { background: #303030; }
 .auth-forgot-password {
   align-self: flex-end;
   margin: -6px 0 4px;

@@ -57,7 +57,8 @@ Always verify current program details with the linked official source.
 - Node.js 22.22.0 (pinned in `.node-version`) and npm
 - A modern browser
 - A Gemini API key for AI-assisted assessments
-- A Firebase project with Email/Password sign-in enabled
+- A Firebase project with Email/Password, Google, and Anonymous sign-in enabled,
+  plus Cloud Firestore
 
 ### Install dependencies
 
@@ -69,10 +70,11 @@ npm run install:all
 
 ### Configure Firebase
 
-Register a web app in Firebase and enable **Authentication → Sign-in method →
-Email/Password**. Put the web app settings, backend settings, and Gemini key in
-the repository-root `.env`: copy [`.env.example`](.env.example) to `.env` and
-replace its placeholders.
+Register a web app in Firebase. Enable **Authentication → Sign-in method →
+Email/Password**, **Google**, and **Anonymous**. Create the default Cloud
+Firestore database in the Firebase console. Put the web app settings, backend
+settings, and Gemini key in the repository-root `.env`: copy
+[`.env.example`](.env.example) to `.env` and replace its placeholders.
 
 ```env
 PORT=5000
@@ -99,6 +101,42 @@ Firebase ID token and enforces account ownership for private records. Legacy
 accounts are linked to Firebase on first sign-in only after Firebase confirms
 the email address; signing up with an existing email sends a verification
 message before the account can be linked.
+
+Guest sessions use Firebase Anonymous Authentication. Recovery cases are saved
+to Cloud Firestore by the backend, scoped to the verified Firebase UID. Signing
+in with a new Google or email account links the guest identity where possible;
+if the account already exists, the backend transfers the guest's cases after
+verifying both sessions.
+
+The backend service account needs permission to read and write Cloud Firestore.
+Firestore client access is not used by the browser; keep the Admin credential
+private. Since the backend uses the Admin SDK, Firestore Security Rules can
+deny direct client access:
+
+```text
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+```
+
+To copy existing SQLite recovery cases into Firestore, run this once using the
+backend's existing SQLite database and Firebase Admin credentials:
+
+```bash
+npm --prefix backend run migrate:firestore
+```
+
+The migration is idempotent per SQLite database file and leaves SQLite data
+intact. Run it in the environment containing the source database (for example,
+the Render backend shell for the deployed `/var/data` database). Existing cases
+tied to an account without a Firebase UID are claimed when that verified
+account first signs in. Unowned guest records are preserved in Firestore but
+cannot be assigned automatically.
 
 ### Configure Gemini
 

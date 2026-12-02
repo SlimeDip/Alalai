@@ -91,13 +91,16 @@ async function api(pathname, { method = 'GET', body, session = true, token = csr
   return { response, result: await response.json() };
 }
 
-function firebaseTestToken(email, { uid, verified = true, name = 'Test Resident' } = {}) {
+function firebaseTestToken(email, {
+  uid, verified = true, name = 'Test Resident', anonymous = false
+} = {}) {
   const identity = {
     uid: uid || `test-${Buffer.from(email).toString('base64url')}`,
     email,
     email_verified: verified,
     name
   };
+  if (anonymous) identity.firebase = { sign_in_provider: 'anonymous' };
   return `test:${encodeURIComponent(JSON.stringify(identity))}`;
 }
 
@@ -294,6 +297,47 @@ test('Firebase ID tokens authenticate API requests and only verified emails link
     headers: { Cookie: 'tulong_bayan_session=legacy-session' }
   });
   assert.equal(cookieOnly.status, 401);
+});
+
+test('anonymous Firebase cases transfer to the permanent account after sign-in', async () => {
+  const anonymousToken = firebaseTestToken('', {
+    uid: 'anonymous-case-transfer',
+    anonymous: true
+  });
+  const form = new FormData();
+  form.append('disasterType', 'Typhoon');
+  form.append('damageDescription', 'Synthetic guest case.');
+  form.append('applicantName', 'Guest Resident');
+  form.append('province', 'Synthetic Province');
+  form.append('cityMunicipality', 'Test City');
+  form.append('barangay', 'Test Barangay');
+  const createResponse = await nativeFetch(`${baseUrl}/api/assessments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${anonymousToken}` },
+    body: form
+  });
+  const created = await createResponse.json();
+  assert.equal(createResponse.status, 200);
+
+  const permanentToken = firebaseTestToken('guest-transfer@example.test', {
+    uid: 'permanent-case-owner'
+  });
+  const transferResponse = await nativeFetch(`${baseUrl}/api/assessments/transfer-anonymous`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${permanentToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ anonymousIdToken: anonymousToken })
+  });
+  assert.equal(transferResponse.status, 200);
+
+  const listResponse = await nativeFetch(`${baseUrl}/api/assessments`, {
+    headers: { Authorization: `Bearer ${permanentToken}` }
+  });
+  const listed = await listResponse.json();
+  assert.equal(listResponse.status, 200);
+  assert.ok(listed.data.some((recoveryCase) => recoveryCase.case_id === created.assessmentId));
 });
 
 test('authenticated assessments retain the signed-in owner and matcher explanations', async () => {

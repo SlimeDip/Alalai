@@ -1,10 +1,16 @@
 import { useState, useEffect, useRef } from 'react';
 import {
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  linkWithCredential,
+  linkWithPopup,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  signInAnonymously,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile
 } from 'firebase/auth';
@@ -35,6 +41,8 @@ export default function App() {
   const [authModalMode, setAuthModalMode] = useState('signin');
   const profileLoadRequest = useRef(0);
   const verificationSentFor = useRef('');
+  const anonymousTransferToken = useRef('');
+  const anonymousSignIn = useRef(null);
 
   const [selectedApplicationData, setSelectedApplicationData] = useState(null);
   const [applicationFormVersion, setApplicationFormVersion] = useState(0);
@@ -49,6 +57,19 @@ export default function App() {
       const requestId = ++profileLoadRequest.current;
       if (!firebaseUser) {
         setUser({ isGuest: true, name: 'Guest' });
+        if (!anonymousSignIn.current) {
+          anonymousSignIn.current = signInAnonymously(auth)
+            .catch((error) => {
+              console.error('Unable to start an anonymous Firebase session:', error);
+            })
+            .finally(() => {
+              anonymousSignIn.current = null;
+            });
+        }
+        return;
+      }
+      if (firebaseUser.isAnonymous) {
+        setUser({ id: firebaseUser.uid, isGuest: true, name: 'Guest', email: '' });
         return;
       }
       try {
@@ -84,6 +105,20 @@ export default function App() {
     }
   }, [user]);
 
+  const transferAnonymousCases = async (idToken) => {
+    if (!idToken) return;
+    const response = await apiFetch('/api/assessments/transfer-anonymous', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ anonymousIdToken: idToken })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || 'Unable to transfer cases from the guest session.');
+    }
+    anonymousTransferToken.current = '';
+  };
+
   const handleAuth = async (mode, credentials) => {
     if (!firebaseConfigured) {
       throw new Error('Firebase is not configured. Add the VITE_FIREBASE_* settings and restart the app.');
@@ -93,10 +128,19 @@ export default function App() {
     const existingSignup = mode === 'signup'
       && auth.currentUser?.email?.toLowerCase() === email.toLowerCase();
     try {
+      if (!auth.currentUser && anonymousSignIn.current) await anonymousSignIn.current;
+      if (mode === 'signin' && auth.currentUser?.isAnonymous) {
+        anonymousTransferToken.current = await auth.currentUser.getIdToken();
+      }
       if (mode === 'signup') {
         let firebaseUser = auth.currentUser;
         if (!existingSignup) {
-          const result = await createUserWithEmailAndPassword(auth, email, credentials.password);
+          const result = firebaseUser?.isAnonymous
+            ? await linkWithCredential(
+              firebaseUser,
+              EmailAuthProvider.credential(email, credentials.password)
+            )
+            : await createUserWithEmailAndPassword(auth, email, credentials.password);
           firebaseUser = result.user;
           const displayName = [credentials.firstName, credentials.middleName, credentials.lastName]
             .filter(Boolean).join(' ');
@@ -108,9 +152,13 @@ export default function App() {
         }
       } else {
         await signInWithEmailAndPassword(auth, email, credentials.password);
+        if (anonymousTransferToken.current) {
+          await transferAnonymousCases(anonymousTransferToken.current);
+        }
       }
     } catch (error) {
       const messages = {
+        'auth/credential-already-in-use': 'An account already exists for this email. Sign in instead.',
         'auth/email-already-in-use': 'An account already exists for this email. Sign in instead.',
         'auth/invalid-credential': 'Email or password is incorrect.',
         'auth/invalid-email': 'Enter a valid email address.',
@@ -185,6 +233,57 @@ export default function App() {
     }
   };
 
+  const handleGoogleAuth = async () => {
+    if (!firebaseConfigured) {
+      throw new Error('Firebase is not configured. Add the VITE_FIREBASE_* settings and restart the app.');
+    }
+
+    const provider = new GoogleAuthProvider();
+    try {
+      if (!auth.currentUser && anonymousSignIn.current) await anonymousSignIn.current;
+      const currentUser = auth.currentUser;
+      if (currentUser?.isAnonymous) {
+        anonymousTransferToken.current = await currentUser.getIdToken();
+      }
+      if (currentUser?.isAnonymous) {
+        try {
+          await linkWithPopup(currentUser, provider);
+          anonymousTransferToken.current = '';
+        } catch (error) {
+          if (error.code !== 'auth/credential-already-in-use') throw error;
+          await signInWithPopup(auth, provider);
+          await transferAnonymousCases(anonymousTransferToken.current);
+        }
+      } else {
+        await signInWithPopup(auth, provider);
+      }
+
+      if (anonymousTransferToken.current) {
+        await transferAnonymousCases(anonymousTransferToken.current);
+      }
+
+      const response = await apiFetch('/api/auth/me');
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) {
+        if (response.status === 403 || response.status === 409) await signOut(auth);
+        throw new Error(result.error || 'Unable to load your Google account.');
+      }
+      profileLoadRequest.current += 1;
+      setUser(result.data);
+    } catch (error) {
+      const messages = {
+        'auth/account-exists-with-different-credential': 'An account already exists for this email. Sign in with its original method.',
+        'auth/unauthorized-domain': 'This app domain is not authorized in Firebase Authentication settings.',
+        'auth/operation-not-allowed': 'Google sign-in is disabled in Firebase Authentication settings.',
+        'auth/popup-blocked': 'Your browser blocked the Google sign-in window. Allow pop-ups and try again.',
+        'auth/popup-closed-by-user': 'Google sign-in was cancelled.',
+        'auth/cancelled-popup-request': 'Another Google sign-in window is already open.',
+        'auth/network-request-failed': 'Could not reach Firebase. Check your internet connection and try again.'
+      };
+      throw new Error(messages[error.code] || error.message || 'Unable to sign in with Google.');
+    }
+  };
+
   const handleProfileUpdate = async (profile) => {
     const response = await apiFetch('/api/auth/me', {
       method: 'PATCH',
@@ -202,7 +301,7 @@ export default function App() {
   };
 
   const handleContinueAsGuest = async () => {
-    if (auth?.currentUser) await signOut(auth);
+    if (auth?.currentUser && !auth.currentUser.isAnonymous) await signOut(auth);
     const guestUser = { isGuest: true, name: 'Guest' };
     setUser(guestUser);
     setAuthModalOpen(false);
@@ -404,6 +503,7 @@ export default function App() {
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onAuth={handleAuth}
+        onGoogleAuth={handleGoogleAuth}
         onPasswordReset={handlePasswordReset}
         onProfileUpdate={handleProfileUpdate}
         onContinueAsGuest={handleContinueAsGuest}

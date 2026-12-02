@@ -1,42 +1,14 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import db from '../database.js';
+import { getFirebaseAdminApp } from '../services/firebaseAdmin.js';
 
 const router = express.Router();
 let firebaseAuth;
 
 function getFirebaseAuth() {
-  if (firebaseAuth) return firebaseAuth;
-
-  const serviceAccountText = process.env.FIREBASE_SERVICE_ACCOUNT;
-  let serviceAccount;
-  if (serviceAccountText) {
-    try {
-      serviceAccount = JSON.parse(serviceAccountText);
-    } catch (error) {
-      throw new Error('FIREBASE_SERVICE_ACCOUNT must contain valid JSON.', { cause: error });
-    }
-  }
-
-  const projectId = process.env.FIREBASE_PROJECT_ID
-    || process.env.GOOGLE_CLOUD_PROJECT
-    || serviceAccount?.project_id;
-  if (!projectId) {
-    throw new Error('Set FIREBASE_PROJECT_ID to configure Firebase token verification.');
-  }
-  if (serviceAccount?.project_id && serviceAccount.project_id !== projectId) {
-    throw new Error('FIREBASE_PROJECT_ID must match the Firebase service-account project.');
-  }
-
-  const appName = 'alalai-auth';
-  const app = getApps().find((candidate) => candidate.name === appName)
-    || initializeApp({
-      projectId,
-      credential: serviceAccount ? cert(serviceAccount) : applicationDefault()
-    }, appName);
-  firebaseAuth = getAuth(app);
+  if (!firebaseAuth) firebaseAuth = getAuth(getFirebaseAdminApp());
   return firebaseAuth;
 }
 
@@ -51,7 +23,7 @@ function publicUser(row) {
     firstName,
     middleName,
     lastName,
-    email: row.email,
+    email: row.email.endsWith('@anonymous.invalid') ? '' : row.email,
     mobile: row.mobile || '',
     province: row.province || '',
     cityMunicipality: row.city_municipality || '',
@@ -74,17 +46,39 @@ function ensureDatabaseUser(identity) {
 }
 
 function ensureDatabaseUserInTransaction(identity) {
-  const existingByUid = db.prepare('SELECT * FROM users WHERE firebase_uid = ?').get(identity.uid);
-  if (existingByUid) return existingByUid;
+  const isAnonymous = identity.firebase?.sign_in_provider === 'anonymous';
+  const email = isAnonymous
+    ? `anonymous+${identity.uid}@anonymous.invalid`
+    : typeof identity.email === 'string' ? identity.email.trim().toLowerCase() : '';
 
-  const email = typeof identity.email === 'string' ? identity.email.trim().toLowerCase() : '';
+  const existingByUid = db.prepare('SELECT * FROM users WHERE firebase_uid = ?').get(identity.uid);
+  if (existingByUid) {
+    if (!isAnonymous && email && existingByUid.email.endsWith('@anonymous.invalid')) {
+      const emailOwner = db.prepare('SELECT user_id FROM users WHERE email = ?').get(email);
+      if (emailOwner && emailOwner.user_id !== existingByUid.user_id) {
+        const error = new Error('This email is already linked to another account.');
+        error.status = 409;
+        throw error;
+      }
+      db.prepare(`
+        UPDATE users
+        SET email = ?, full_name = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = ?
+      `).run(email, identity.name || email.split('@')[0], existingByUid.user_id);
+      return db.prepare('SELECT * FROM users WHERE user_id = ?').get(existingByUid.user_id);
+    }
+    return existingByUid;
+  }
+
   if (!email || email.length > 254) {
     const error = new Error('Your Firebase account must have a valid email address.');
     error.status = 403;
     throw error;
   }
 
-  const existingByEmail = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  const existingByEmail = isAnonymous
+    ? null
+    : db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   if (existingByEmail) {
     if (existingByEmail.firebase_uid) {
       const error = new Error('This email is already linked to another account.');
@@ -113,7 +107,7 @@ function ensureDatabaseUserInTransaction(identity) {
   `).run(
     userId,
     identity.uid,
-    displayName || email.split('@')[0],
+    displayName || (isAnonymous ? 'Guest' : email.split('@')[0]),
     firstName,
     middleName,
     lastName,
@@ -141,6 +135,10 @@ function firebaseAuthErrorStatus(error) {
   return 503;
 }
 
+export function verifyFirebaseToken(token) {
+  return getFirebaseAuth().verifyIdToken(token, true);
+}
+
 export async function requireAuthenticatedUser(req, res, next) {
   const token = tokenFromRequest(req);
   if (!token) {
@@ -148,8 +146,9 @@ export async function requireAuthenticatedUser(req, res, next) {
   }
 
   try {
-    const identity = await getFirebaseAuth().verifyIdToken(token, true);
+    const identity = await verifyFirebaseToken(token);
     const user = ensureDatabaseUser(identity);
+    req.firebaseUid = identity.uid;
     req.user = { user_id: user.user_id, ...publicUser(user) };
     return next();
   } catch (error) {

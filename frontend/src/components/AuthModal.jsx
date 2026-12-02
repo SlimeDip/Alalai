@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { User, Phone, MapPin, X, ArrowRight, Mail, Lock, Users, Eye, EyeOff } from 'lucide-react';
+import {
+  User, Phone, MapPin, X, ArrowRight, Mail, Lock, Users, Eye, EyeOff
+} from 'lucide-react';
+import GoogleGLogo from '../assets/google-g.svg';
 import LocationFields from './LocationFields';
 import {
   CIVIL_STATUS_OPTIONS,
@@ -46,7 +49,8 @@ function writeRememberedEmail(email) {
 }
 
 export default function AuthModal({
-  isOpen, onClose, onAuth, onPasswordReset, onProfileUpdate, onContinueAsGuest, user, initialMode = 'signin'
+  isOpen, onClose, onAuth, onGoogleAuth, onPasswordReset, onProfileUpdate, onContinueAsGuest, user,
+  initialMode = 'signin'
 }) {
   const [mode, setMode] = useState(initialMode);
   const [formData, setFormData] = useState(emptyProfile);
@@ -116,6 +120,20 @@ export default function AuthModal({
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    setError('');
+    setNotice('');
+    setSaving(true);
+    try {
+      await onGoogleAuth();
+      onClose();
+    } catch (requestError) {
+      setError(requestError.message || 'Unable to sign in with Google.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -174,6 +192,17 @@ export default function AuthModal({
             <button type="button" className={mode === 'signin' ? 'active' : ''} onClick={() => handleModeChange('signin')}>Sign in</button>
             <button type="button" className={mode === 'signup' ? 'active' : ''} onClick={() => handleModeChange('signup')}>Sign up</button>
           </div>
+        )}
+        {!isProfile && (
+          <button
+            type="button"
+            className="auth-google-action"
+            onClick={handleGoogleSignIn}
+            disabled={saving || resettingPassword}
+          >
+            <img className="auth-google-icon" src={GoogleGLogo} alt="" aria-hidden="true" />
+            Continue with Google
+          </button>
         )}
 
         <form onSubmit={handleSubmit} className="auth-form" autoComplete="on" name={mode}>

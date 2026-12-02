@@ -108,11 +108,6 @@ export default function RecoveryDashboard({
     <section className="recovery-dashboard">
       <header className="dash-header">
         <h1>{"Recovery Dashboard"}</h1>
-        {!isAccountUser && (
-          <button type="button" className="btn btn-primary" onClick={onOpenLogin}>
-            {"Sign In"} <ArrowRight size={16} />
-          </button>
-        )}
       </header>
 
       {!isAccountUser && (
