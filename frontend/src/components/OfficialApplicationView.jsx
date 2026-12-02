@@ -50,7 +50,7 @@ export default function OfficialApplicationView({
   const previewWrapperRef = useRef(null);
   // Fields the user typed into themselves; case auto-fill never overwrites these.
   const editedFieldsRef = useRef(new Set());
-  const [autofillNotice, setAutofillNotice] = useState(null);
+  const [autofilledCaseId, setAutofilledCaseId] = useState('');
   const isAccountUser = Boolean(user && !user.isGuest);
 
   useEffect(() => {
@@ -157,30 +157,17 @@ export default function OfficialApplicationView({
     /sure|crop insurance|pcic|agricultural|farm|fish/i.test(program)
   );
 
-  const fillFromCase = (caseId, { force = false } = {}) => {
+  const fillFromCase = (caseId) => {
     const recoveryCase = recoveryCases.find((candidate) => candidate.case_id === caseId);
-    if (!recoveryCase) {
-      setAutofillNotice(null);
-      return;
-    }
-    const edited = force ? new Set() : editedFieldsRef.current;
-    const { next, changed, previous } = applyCaseAutofill(
+    if (!recoveryCase) return;
+    setAutofilledCaseId(caseId);
+    const { next, changed } = applyCaseAutofill(
       formData,
       getCaseAutofillValues(recoveryCase),
-      edited
+      editedFieldsRef.current
     );
-    if (changed.length === 0) {
-      setAutofillNotice({ labels: [], previous: {}, empty: true });
-      return;
-    }
+    if (changed.length === 0) return;
     setFormData({ ...next, case_id: caseId });
-    setAutofillNotice({ labels: changed.map((entry) => entry.label), previous, empty: false });
-  };
-
-  const undoAutofill = () => {
-    if (!autofillNotice) return;
-    setFormData((prev) => ({ ...prev, ...autofillNotice.previous }));
-    setAutofillNotice(null);
   };
 
   const handleChange = (e) => {
@@ -188,7 +175,7 @@ export default function OfficialApplicationView({
     if (name === 'case_id') {
       setFormData((prev) => ({ ...prev, case_id: value || null }));
       if (value) fillFromCase(value);
-      else setAutofillNotice(null);
+      else setAutofilledCaseId('');
       return;
     }
     editedFieldsRef.current.add(name);
@@ -420,29 +407,10 @@ export default function OfficialApplicationView({
                   </option>
                 ))}
             </select>
-            {autofillNotice && (
-              <div role="status" className="autofill-notice">
-                {autofillNotice.empty ? (
-                  <span>{"Nothing new to fill in from this case. Your form already matches it or you edited those fields."}</span>
-                ) : (
-                  <span>
-                    <strong>{"Filled from this case"}</strong>: {autofillNotice.labels.join(', ')}.
-                  </span>
-                )}
-                <span className="autofill-actions">
-                  {!autofillNotice.empty && (
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={undoAutofill}>{"Undo"}</button>
-                  )}
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => fillFromCase(formData.case_id, { force: true })}>
-                    {"Replace all with case details"}
-                  </button>
-                </span>
-              </div>
-            )}
-            {formData.case_id && selectedCaseExists && !autofillNotice && (
-              <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 8 }} onClick={() => fillFromCase(formData.case_id)}>
-                {"Fill form from this case"}
-              </button>
+            {formData.case_id && selectedCaseExists && autofilledCaseId !== formData.case_id && (
+                <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 8 }} onClick={() => fillFromCase(formData.case_id)}>
+                  {"Fill form from this case"}
+                </button>
             )}
             {casesLoading && <p className="field-help">{"Loading your recovery cases…"}</p>}
             {casesError && <p role="alert" className="field-help">{casesError}</p>}

@@ -283,8 +283,7 @@ export function getCaseAutofillValues(recoveryCase) {
 
 /**
  * Applies case values to the form without overwriting anything the user typed themselves.
- * Returns the new form data, the fields that changed (for the notice) and their previous values
- * (so the fill can be undone).
+ * Returns the updated form data, the fields that changed, and their previous values.
  */
 export function applyCaseAutofill(formData, caseValues, editedFields = new Set()) {
   const next = { ...formData };

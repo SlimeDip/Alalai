@@ -3779,14 +3779,6 @@ html.dark .manual-item-icon { color: #9aa6d2; }
   .manual-amount .form-input { max-width: 260px; }
 }
 
-.autofill-notice {
-  display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
-  margin-top: 10px; padding: 10px 14px; border-radius: var(--radius-sm);
-  border: 1.5px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent);
-  font-size: 0.9rem;
-}
-.autofill-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
-
 .auth-password-wrap {
   position: relative;
 }
