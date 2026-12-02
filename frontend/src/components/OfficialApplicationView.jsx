@@ -32,7 +32,6 @@ export default function OfficialApplicationView({
   user,
   onSavedSuccess,
   onBack,
-  backLabel,
 }) {
   const [activeView, setActiveView] = useState('editor'); // 'editor' | 'preview'
   const [previewScale, setPreviewScale] = useState(1);
@@ -289,7 +288,7 @@ export default function OfficialApplicationView({
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onBack}>
-              <ArrowLeft size={14} /> {backLabel || "Back to assessment"}
+              <ArrowLeft size={14} /> {"Back"}
             </button>
             <div className="segmented application-view-toggle">
               <button

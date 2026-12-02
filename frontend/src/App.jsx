@@ -452,15 +452,6 @@ export default function App() {
               initialData={selectedApplicationData}
               user={user}
               onBack={() => setActiveTab(selectedApplicationData?.returnTab || 'subsidies')}
-              backLabel={
-                selectedApplicationData?.returnTab === 'assessment'
-                  ? "Back to assessment"
-                  : selectedApplicationData?.returnTab === 'cases'
-                  ? "Back to recovery cases"
-                  : selectedApplicationData?.returnTab === 'saved'
-                  ? ("Back to saved applications" || 'Back to Saved Applications')
-                  : "Back to aid options"
-              }
               onSavedSuccess={() => {}}
             />
           </div>
