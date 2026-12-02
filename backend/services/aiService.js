@@ -169,7 +169,6 @@ DO NOT include markdown fences, code blocks, or extraneous text. Return ONLY the
           model,
           contents,
           config: {
-            temperature: 0.2,
             responseMimeType: 'application/json'
           }
         });
