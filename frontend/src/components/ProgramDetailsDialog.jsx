@@ -91,8 +91,8 @@ export default function ProgramDetailsDialog({ program, view, onClose, onChoose,
           {showInfo && description && (
             <p className="program-dialog-text program-dialog-about">{description}</p>
           )}
-          {sections.map(([label, items], index) => (
-            <details key={label} className="program-dialog-section" open={index === 0}>
+          {sections.map(([label, items]) => (
+            <details key={label} className="program-dialog-section">
               <summary>
                 <span>{label}</span>
                 <span className="program-dialog-count">{items.length}</span>

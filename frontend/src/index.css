@@ -3944,11 +3944,35 @@ html.dark .dash-next-icon { background: #1e293b; color: #9db0ff; }
 html.dark .dash-next-eyebrow { color: #9db0ff; }
 
 /* Dark mode: tone down the bright "paper" form on screen only (PDF/print capture a separate clone) */
-html.dark .official-form-wrapper { filter: brightness(0.84); }
-html.dark .official-form-wrapper--preview { background: #d6d6d6; border-color: var(--slate-200); }
+html.dark .official-form-wrapper { filter: none; }
+html.dark .official-form-wrapper--preview { background: #2b2b2b; border-color: #404040; }
 @media print { html.dark .official-form-wrapper { filter: none; } }
 
 /* Multiple damage photos */
 .image-upload-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .image-upload-grid .image-upload-preview { padding: 8px; gap: 8px; }
 .image-upload-grid .image-upload-preview img { width: 100%; max-width: none; height: 110px; max-height: none; object-fit: cover; }
+
+/* Dashboard: roomier layout, scrollable applications list, no next-step arrow badge */
+.dash-main, .dash-col { gap: 28px; }
+.dash-panel { gap: 18px; padding: 22px 24px; }
+.dash-row { padding: 13px 10px; gap: 14px; }
+.dash-aid-totals { gap: 14px; }
+.dash-aid-totals > div { padding: 14px 16px; }
+.dash-next { gap: 20px; padding: 18px 22px; }
+.dash-rows-scroll { max-height: 250px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.dash-rows-scroll::-webkit-scrollbar { width: 8px; }
+.dash-rows-scroll::-webkit-scrollbar-thumb { background: var(--slate-200); border-radius: 8px; }
+@media (max-width: 640px) { .dash-main, .dash-col { gap: 22px; } .dash-panel { padding: 18px 16px; } }
+
+/* Landing hero: soft gradient + hairline border instead of a flat blue slab */
+.lp-hero {
+  background: linear-gradient(135deg, #f1f9fe 0%, #dff1fc 100%);
+  border: 1px solid #cfe6f5;
+  padding: 64px 56px;
+  gap: 48px;
+}
+html.dark .lp-hero { border-color: #36435f; }
+.lp-hero-photo { border-radius: 18px; box-shadow: 0 18px 40px rgba(12, 74, 110, .18); }
+html.dark .lp-hero-photo { box-shadow: 0 18px 40px rgba(0, 0, 0, .4); }
+@media (max-width: 900px) { .lp-hero { padding: 36px 22px; gap: 28px; } }

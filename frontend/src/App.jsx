@@ -513,7 +513,11 @@ export default function App() {
               initialData={selectedApplicationData}
               user={user}
               onBack={() => setActiveTab(selectedApplicationData?.returnTab || 'subsidies')}
-              onSavedSuccess={() => {}}
+              onSavedSuccess={() => {
+                // Refresh the dashboard's data quietly; it stays mounted so the case,
+                // scroll position and everything else are kept as they were left.
+                setDashboardRefresh((version) => version + 1);
+              }}
             />
           </div>
 

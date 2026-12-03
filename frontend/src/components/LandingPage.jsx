@@ -6,9 +6,12 @@ import {
   ClipboardList,
   FolderOpen,
   HandCoins,
+  ShieldCheck,
   Printer
 } from 'lucide-react';
-import heroPhoto from '../assets/hero-recovery.jpg';
+import heroPhoto from '../assets/hero-rebuilding.jpg';
+import shelterPhoto from '../assets/hero-shelter.jpg';
+import recoveryPhoto from '../assets/hero-recovery.jpg';
 import '../landing.css';
 
 const FAQS = [
@@ -44,12 +47,16 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
       <section className="lp-hero" aria-labelledby="lp-hero-title">
         <div className="lp-hero-copy">
           <h1 id="lp-hero-title">
-            Find the disaster aid you may qualify for,{' '}
-            <span className="lp-accent">in minutes.</span>
+            Subsidy <br />
+            Applications <br />
+            <span className="lp-accent">Made Easy</span>
           </h1>
+          <span className="lp-hero-pill">
+            <ShieldCheck size={18} aria-hidden /> Find · Apply · Track
+          </span>
           <p>
-            Describe the damage, see a repair cost estimate and the relief programs that may fit,
-            then print a ready-to-submit form. Free, and no account needed to try it.
+            Find the subsidy programs that fit your situation, prepare your applications, and keep
+            every case and record in one place. No account needed to try it.
           </p>
           <div className="lp-hero-actions">
             <button type="button" className="lp-btn lp-btn-primary" onClick={onStartAssessment}>
@@ -59,16 +66,22 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
               Sign In
             </button>
           </div>
+          <dl className="lp-hero-stats">
+            <div><dt>3</dt><dd>Simple Steps</dd></div>
+            <div><dt>Free</dt><dd>No Sign-up Needed</dd></div>
+          </dl>
         </div>
 
-        <div className="lp-hero-visual">
-          <img
-            className="lp-hero-photo"
-            src={heroPhoto}
-            width="1200"
-            height="675"
-            alt="Neighbors rebuilding a typhoon-damaged house together"
-          />
+        <div className="lp-hero-visual" aria-hidden="true">
+          <figure className="lp-collage-card lp-collage-main">
+            <img src={heroPhoto} width="1100" height="661" alt="" />
+          </figure>
+          <figure className="lp-collage-card lp-collage-top">
+            <img src={shelterPhoto} width="800" height="554" alt="" />
+          </figure>
+          <figure className="lp-collage-card lp-collage-side">
+            <img src={recoveryPhoto} width="600" height="338" alt="" />
+          </figure>
         </div>
       </section>
 

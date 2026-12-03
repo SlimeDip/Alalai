@@ -170,6 +170,12 @@ export default function RecoveryDashboard({
 
   const view = getRecoveryDashboardView({ loading, error, data });
 
+  // Pin the followed case (newest by default) so a refresh never jumps to a different one.
+  useEffect(() => {
+    if (!data?.cases.length) return;
+    if (!data.cases.some((item) => item.case_id === focusId)) setFocusId(data.cases[0].case_id);
+  }, [data, focusId]);
+
   // The dashboard follows one case: the newest, unless the person picks another.
   const focus = useMemo(() => {
     if (!data?.cases.length) return null;
@@ -400,7 +406,6 @@ export default function RecoveryDashboard({
 
                 {nextStep ? (
                   <div className="dash-next">
-                    <span className="dash-next-icon" aria-hidden><ArrowRight size={20} /></span>
                     <div className="dash-next-body">
                       <span className="dash-next-eyebrow">Next step</span>
                       <strong>{nextStep.next.charAt(0).toUpperCase() + nextStep.next.slice(1)}</strong>
@@ -458,7 +463,9 @@ export default function RecoveryDashboard({
                       </div></ProgramListBoundary>
                     )}
                   </Panel>
+                </div>
 
+                <div className="dash-col">
                   <Panel
                     title="Applications"
                     icon={FileText}
@@ -476,8 +483,8 @@ export default function RecoveryDashboard({
                         </button>
                       </div>
                     ) : (
-                      <ul className="dash-rows">
-                        {focus.journey.linkedApplications.slice(0, 4).map((application) => (
+                      <ul className="dash-rows dash-rows-scroll">
+                        {focus.journey.linkedApplications.map((application) => (
                           <li key={application.id}>
                             <button type="button" className="dash-row" onClick={() => onOpenApplication(application)}>
                               <span className="dash-row-main">
@@ -494,9 +501,6 @@ export default function RecoveryDashboard({
                       </ul>
                     )}
                   </Panel>
-                </div>
-
-                <div className="dash-col">
                   <Panel
                     title="Aid received"
                     icon={HandCoins}
