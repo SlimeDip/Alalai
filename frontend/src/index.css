@@ -1940,7 +1940,7 @@ body {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .recovery-case-related-application {
@@ -1948,6 +1948,9 @@ body {
   padding: 12px 0;
   border-top: 1px solid var(--slate-100);
 }
+.recovery-case-related-application > div { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.recovery-case-related-application > div > strong { display: block; overflow-wrap: anywhere; }
+.recovery-case-related-application > .btn { flex: none; white-space: nowrap; }
 
 .recovery-case-actions {
   display: flex;

@@ -75,10 +75,24 @@ export function getRelatedCaseApplications(applications, caseId) {
     .filter((application) => application.case_id === caseId);
 }
 
-export function createCaseApplicationContext(recoveryCase) {
+function applicationRecency(application) {
+  const timestamp = new Date(
+    application.updated_at || application.saved_at || application.created_at || 0
+  ).getTime();
+  return Number.isNaN(timestamp) ? 0 : timestamp;
+}
+
+export function createCaseApplicationContext(recoveryCase, applications = []) {
   if (!recoveryCase?.case_id) {
     throw new TypeError('A saved recovery case ID is required to prepare an application.');
   }
+
+  const previousApplication = getRelatedCaseApplications(applications, recoveryCase.case_id)
+    .sort((a, b) => applicationRecency(b) - applicationRecency(a))[0];
+  const previousDetails = previousApplication
+    ? Object.fromEntries(Object.entries(previousApplication)
+      .filter(([, value]) => value != null && value !== ''))
+    : null;
 
   return {
     caseId: recoveryCase.case_id,
@@ -88,19 +102,21 @@ export function createCaseApplicationContext(recoveryCase) {
       recoveryCase.incident_date
     ].filter(Boolean).join(' — '),
     assessment: recoveryCase,
-    applicant: recoveryCase,
+    applicant: previousDetails
+      ? { ...recoveryCase, ...previousDetails }
+      : recoveryCase,
     returnTab: 'cases'
   };
 }
 
-export function createCaseProgramApplicationContext(recoveryCase, program) {
+export function createCaseProgramApplicationContext(recoveryCase, program, applications = []) {
   const title = typeof program?.title === 'string' ? program.title.trim() : '';
   if (!title) {
     throw new TypeError('A program title is required to apply for a program.');
   }
 
   return {
-    ...createCaseApplicationContext(recoveryCase),
+    ...createCaseApplicationContext(recoveryCase, applications),
     subsidy: program
   };
 }

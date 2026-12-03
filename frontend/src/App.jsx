@@ -349,23 +349,27 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handlePrepareApplicationFromCase = (recoveryCase) => {
-    setSelectedApplicationData(createCaseApplicationContext(recoveryCase));
+  const handlePrepareApplicationFromCase = (recoveryCase, relatedApplications) => {
+    setSelectedApplicationData(
+      createCaseApplicationContext(recoveryCase, relatedApplications)
+    );
     setApplicationFormVersion((version) => version + 1);
     setActiveTab('application');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleApplyToProgramFromCase = (recoveryCase, program) => {
-    setSelectedApplicationData(createCaseProgramApplicationContext(recoveryCase, program));
+  const handleApplyToProgramFromCase = (recoveryCase, program, relatedApplications) => {
+    setSelectedApplicationData(
+      createCaseProgramApplicationContext(recoveryCase, program, relatedApplications)
+    );
     setApplicationFormVersion((version) => version + 1);
     setActiveTab('application');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDashboardPrepareApplication = (recoveryCase) => {
+  const handleDashboardPrepareApplication = (recoveryCase, relatedApplications) => {
     setSelectedApplicationData({
-      ...createCaseApplicationContext(recoveryCase),
+      ...createCaseApplicationContext(recoveryCase, relatedApplications),
       returnTab: 'dashboard'
     });
     setApplicationFormVersion((version) => version + 1);

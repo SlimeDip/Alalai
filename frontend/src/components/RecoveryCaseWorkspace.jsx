@@ -488,7 +488,7 @@ function CaseDetail({
           type="button"
           className="btn btn-primary"
           disabled={!canPrepare}
-          onClick={() => onPrepareApplication(recoveryCase)}
+          onClick={() => onPrepareApplication(recoveryCase, relatedApplications)}
         >
           Prepare application <ArrowRight size={15} />
         </button>
@@ -613,7 +613,7 @@ function CaseDetail({
             programs={eligibility.programs}
             applications={applications}
             caseId={recoveryCase.case_id}
-            onApply={(program) => onApplyToProgram(recoveryCase, program)}
+            onApply={(program) => onApplyToProgram(recoveryCase, program, relatedApplications)}
             onOpenApplication={onOpenApplication}
           />
         )}
@@ -632,7 +632,6 @@ function CaseDetail({
                   <p className="card-subheading">{[
                     getApplicationProgram(application) && `For ${getApplicationProgram(application)}`,
                     application.applicant_name,
-                    application.status
                   ].filter(Boolean).join(' · ')}</p>
                 </div>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenApplication(application)}>

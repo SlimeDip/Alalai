@@ -278,7 +278,7 @@ export function initDatabase() {
       land_tenure TEXT,
       pcic_policy_number TEXT,
       sworn_attestation INTEGER DEFAULT 1,
-      status TEXT DEFAULT 'DRAFT', -- DRAFT, SUBMITTED, UNDER_REVIEW, APPROVED
+      status TEXT DEFAULT '', -- Optional application workflow status
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );

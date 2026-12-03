@@ -123,10 +123,22 @@ export function createApplicationFormData(initialData, user) {
       record.beneficiary_category,
       ''
     ),
-    representative_name: firstValue(record.representative_name, ''),
-    representative_relationship: firstValue(record.representative_relationship, ''),
-    representative_contact: firstValue(record.representative_contact, ''),
-    barangay_certificate_reference: firstValue(record.barangay_certificate_reference, ''),
+    representative_name: firstValue(applicant.representative_name, record.representative_name, ''),
+    representative_relationship: firstValue(
+      applicant.representative_relationship,
+      record.representative_relationship,
+      ''
+    ),
+    representative_contact: firstValue(
+      applicant.representative_contact,
+      record.representative_contact,
+      ''
+    ),
+    barangay_certificate_reference: firstValue(
+      applicant.barangay_certificate_reference,
+      record.barangay_certificate_reference,
+      ''
+    ),
     spouse_name: firstValue(
       applicant.spouseName,
       applicant.spouse_name,
@@ -178,6 +190,7 @@ export function createApplicationFormData(initialData, user) {
       0
     ),
     declared_needs: firstValue(
+      applicant.declared_needs,
       record.declared_needs,
       assessedNeeds,
       ''
@@ -213,7 +226,7 @@ export function createApplicationFormData(initialData, user) {
       ''
     ),
     sworn_attestation: false,
-    status: firstValue(record.status, 'DRAFT')
+    status: ''
   };
 }
 

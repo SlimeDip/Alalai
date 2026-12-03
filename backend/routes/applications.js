@@ -188,11 +188,13 @@ function validateApplicationPayload(body, { existing = null } = {}) {
     }
   }
 
-  const requestedStatus = body.status !== undefined ? body.status : existing?.status ?? 'DRAFT';
-  if (!recognizedStatuses.has(requestedStatus)) {
+  const requestedStatus = body.status !== undefined
+    ? body.status
+    : existing?.status ?? '';
+  if (requestedStatus !== '' && !recognizedStatuses.has(requestedStatus)) {
     return { error: 'status must be one of DRAFT, SUBMITTED, UNDER_REVIEW, or APPROVED.' };
   }
-  if (!userEditableStatuses.has(requestedStatus)) {
+  if (requestedStatus !== '' && !userEditableStatuses.has(requestedStatus)) {
     return {
       error: 'Applications may be created or edited only as DRAFT or SUBMITTED; review decisions require an authorized workflow.'
     };

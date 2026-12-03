@@ -6,6 +6,10 @@ import {
   getApplicationDocuments,
   getAttachmentChecklist
 } from '../../frontend/src/utils/applicationForm.js';
+import {
+  createCaseApplicationContext,
+  createCaseProgramApplicationContext
+} from '../../frontend/src/utils/recoveryCaseWorkspace.js';
 
 test('application form data uses only explicit recovery case IDs and starts fresh', () => {
   const catalogSelection = createApplicationFormData({
@@ -118,6 +122,61 @@ test('manual assessment categories are human-readable in the family needs field'
   }, { isGuest: true });
 
   assert.equal(form.declared_needs, 'Structural roofing, Medical injuries');
+});
+
+test('a new program application reuses the latest details from the same case only', () => {
+  const recoveryCase = {
+    case_id: 'CASE-1',
+    disaster_type: 'Flood',
+    incident_date: '2026-01-01',
+    applicant_name: 'Case Name',
+    province: 'Leyte'
+  };
+  const program = { title: 'New Aid Program', max_amount_php: 5000 };
+  const savedApplications = [
+    {
+      id: 'APP-OLD',
+      case_id: 'CASE-1',
+      updated_at: '2026-01-01',
+      applicant_name: 'Older Name',
+      birth_date: '1980-03-04',
+      applied_subsidies: ['Old Program'],
+      requested_amount_php: 1000
+    },
+    {
+      id: 'APP-NEW',
+      case_id: 'CASE-1',
+      updated_at: '2026-02-01',
+      applicant_name: 'Latest Name',
+      birth_date: '1985-06-07',
+      valid_id_number: 'ID-123',
+      declared_needs: 'Family needs',
+      applied_subsidies: ['Old Program'],
+      requested_amount_php: 1000
+    },
+    {
+      id: 'APP-OTHER',
+      case_id: 'CASE-2',
+      updated_at: '2026-03-01',
+      applicant_name: 'Other Case Name'
+    }
+  ];
+  const context = createCaseProgramApplicationContext(recoveryCase, program, savedApplications);
+  const form = createApplicationFormData(context, { isGuest: true });
+
+  assert.equal(form.applicant_name, 'Latest Name');
+  assert.equal(form.birth_date, '1985-06-07');
+  assert.equal(form.valid_id_number, 'ID-123');
+  assert.equal(form.declared_needs, 'Family needs');
+  assert.equal(form.case_id, 'CASE-1');
+  assert.equal(form.id, '');
+  assert.deepEqual(form.applied_subsidies, ['New Aid Program']);
+  assert.equal(form.requested_amount_php, 5000);
+
+  const genericContext = createCaseApplicationContext(recoveryCase, savedApplications);
+  const genericForm = createApplicationFormData(genericContext, { isGuest: true });
+  assert.equal(genericForm.applicant_name, 'Latest Name');
+  assert.equal(genericForm.valid_id_number, 'ID-123');
 });
 
 test('age calculation respects whether the birthday has occurred this year', () => {
