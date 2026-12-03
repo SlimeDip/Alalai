@@ -1,3 +1,4 @@
+import { friendlyMessage } from './friendlyError';
 export async function runDamageAssessment(formPayload, csrfToken) {
   const body = new FormData();
 
@@ -30,7 +31,7 @@ export async function runDamageAssessment(formPayload, csrfToken) {
     return payload.data;
   }
 
-  const error = new Error(payload.error || 'The damage assessment could not be completed.');
+  const error = new Error(friendlyMessage(payload.error, 'The damage assessment could not be completed.'));
   error.code = payload.code || 'ASSESSMENT_FAILED';
   error.isRelevanceError = error.code === 'IRRELEVANT_IMAGE';
   throw error;
@@ -46,7 +47,7 @@ export async function fetchOwnedRecoveryCases() {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) {
-      throw new Error(result.error || 'Unable to load recovery cases.');
+      throw new Error(friendlyMessage(result.error, 'Unable to load recovery cases.'));
     }
     cases.push(...(result.data || []));
     totalPages = result.pagination?.totalPages || 1;
@@ -66,7 +67,7 @@ async function caseRequest(path, { csrfToken, ...options } = {}) {
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || !result.success) {
-    throw new Error(result.error || 'Unable to complete the request for this recovery case.');
+    throw new Error(friendlyMessage(result.error, 'Unable to complete the request for this recovery case.'));
   }
   return result;
 }

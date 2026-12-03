@@ -1,3 +1,4 @@
+import { friendlyMessage } from '../utils/friendlyError';
 import { stripPlanningEstimate } from '../utils/textClean';
 import { useEffect, useState } from 'react';
 import { Layers, ArrowRight, Search, SlidersHorizontal, X, ExternalLink, CheckCircle2, ListChecks } from 'lucide-react';
@@ -25,7 +26,7 @@ export default function SubsidyCatalog({ onSelectSubsidyForApplication}) {
         const response = await fetch('/api/subsidies');
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || !payload.success || !Array.isArray(payload.subsidies)) {
-          throw new Error(payload.error || 'Unable to load subsidy programs.');
+          throw new Error(friendlyMessage(payload.error, 'Unable to load subsidy programs.'));
         }
         setSubsidies(payload.subsidies);
       } catch (error) {

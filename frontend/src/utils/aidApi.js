@@ -1,3 +1,4 @@
+import { friendlyMessage } from './friendlyError';
 async function request(path, { csrfToken, ...options } = {}) {
   const response = await fetch(path, {
     credentials: 'include',
@@ -15,7 +16,7 @@ async function request(path, { csrfToken, ...options } = {}) {
     throw new Error('The server returned an invalid response.');
   }
   if (!response.ok || !result.success) {
-    throw new Error(result.error || 'Unable to access the aid ledger.');
+    throw new Error(friendlyMessage(result.error, 'Unable to access the aid ledger.'));
   }
   return result;
 }

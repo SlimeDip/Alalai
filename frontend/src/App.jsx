@@ -1,3 +1,4 @@
+import { friendlyMessage } from './utils/friendlyError';
 import { useState, useEffect } from 'react';
 import Header from './components/Header';
 import Footer from './components/Footer';
@@ -72,7 +73,7 @@ export default function App() {
       body: JSON.stringify(credentials)
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) throw new Error(result.error || 'Unable to authenticate.');
+    if (!response.ok || !result.success) throw new Error(friendlyMessage(result.error, 'Unable to authenticate.'));
     setUser(result.data);
     setCsrfToken(result.csrfToken || '');
     try {
@@ -88,7 +89,7 @@ export default function App() {
       body: JSON.stringify(profile)
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) throw new Error(result.error || 'Unable to update profile.');
+    if (!response.ok || !result.success) throw new Error(friendlyMessage(result.error, 'Unable to update profile.'));
     setUser(result.data);
     localStorage.setItem('alalai_user', JSON.stringify(result.data));
   };

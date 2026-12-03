@@ -4,7 +4,6 @@ import {
   Archive,
   Trash2,
   Eye,
-  MapPin,
   Pencil,
   Check,
   X,
@@ -22,6 +21,18 @@ import {
   getApplicationProgram,
   APPLICATION_NAME_MAX_LENGTH
 } from '../utils/applicationStorage';
+
+const isFilled = (value) => {
+  const text = String(value ?? '').trim();
+  return text !== '' && text.toLowerCase() !== 'unspecified' && text.toLowerCase() !== 'guest';
+};
+
+function getRecordDetails(item) {
+  const place = [item.barangay, item.city_municipality, item.province].filter(isFilled).join(', ');
+  return [item.incident_date, isFilled(item.applicant_name) ? item.applicant_name : '', place, item.disaster_type]
+    .filter(isFilled)
+    .join(' · ');
+}
 
 export default function SavedApplicationsList({
   onSelectApplication,
@@ -198,27 +209,16 @@ export default function SavedApplicationsList({
                     </button>
                   </div>
                 )}
-                <div className="record-meta">
-                  {item.damage_level && <span className="sr-only">{`Damage level: ${item.damage_level}`}</span>}
-                  <span style={{ fontSize: 12, color: 'var(--slate-500)' }}>
-                    {item.incident_date}
-                  </span>
-                </div>
-                <p className="record-program">
-                  <HandCoins size={13} aria-hidden />
-                  <span>
+                {item.damage_level && <span className="sr-only">{`Damage level: ${item.damage_level}`}</span>}
+                {(!program || !getApplicationTitle(item).toLowerCase().includes(program.toLowerCase())) && (
+                  <p className="record-program">
+                    <HandCoins size={13} aria-hidden />
                     {program
-                      ? <>For program: <strong>{program}</strong></>
-                      : <span className="record-program-missing">No aid program chosen — open to choose one</span>}
-                  </span>
-                </p>
-                <h4 className="record-applicant">
-                  {item.applicant_name}
-                </h4>
-                <p className="record-location">
-                  <MapPin size={13} aria-hidden />
-                  {item.barangay}, {item.city_municipality}, {item.province} • ({item.disaster_type})
-                </p>
+                      ? <span>{program}</span>
+                      : <span className="record-program-missing">{"No aid program chosen"}</span>}
+                  </p>
+                )}
+                <p className="record-details">{getRecordDetails(item)}</p>
               </div>
               <div className="record-actions">
                 <button

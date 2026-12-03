@@ -3488,3 +3488,21 @@ html.dark .status-tag--no-current-match { color: #d4d4d4; background: #303030; b
 .program-dialog-actions .program-dialog-source { margin-right: auto; font-size: 13px; }
 @media (max-width: 480px) { .program-dialog-actions .program-dialog-source { margin: 0 auto; order: 3; } }
 html.dark .program-dialog-section { border-color: var(--slate-200); }
+/* ---------- Saved applications: compact cards ---------- */
+.record-list { gap: 8px; }
+.record-row { align-items: center; flex-wrap: nowrap; gap: 12px; padding: 10px 12px 10px 14px; }
+.record-row > div:first-child { flex: 1; gap: 3px; }
+.record-title { font-size: 15px; }
+.record-program { font-size: 13px; color: var(--slate-700); }
+.record-details { margin: 0; font-size: 12px; line-height: 1.4; color: var(--slate-500); overflow-wrap: anywhere; }
+.record-details:empty { display: none; }
+.record-actions { flex-wrap: nowrap; flex: none; gap: 6px; }
+.record-actions .btn-sm { min-height: 34px; padding-top: 6px; padding-bottom: 6px; }
+.record-actions .btn-secondary { width: 34px; padding: 0; justify-content: center; }
+@media (max-width: 640px) {
+  .record-row { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
+  .record-row > div:first-child { gap: 4px; }
+  .record-actions { width: 100%; padding-top: 0; }
+  .record-actions .btn-primary { min-height: 40px; }
+  .record-actions .btn-secondary { flex: 0 0 40px; width: 40px; min-height: 40px; }
+}

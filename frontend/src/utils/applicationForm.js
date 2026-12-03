@@ -1,3 +1,4 @@
+import { formatCategoryLabel, formatNeedsList } from './textClean';
 function firstValue(...values) {
   return values.find((value) => value !== undefined && value !== null);
 }
@@ -147,11 +148,11 @@ export function createApplicationFormData(initialData, user) {
       record.requested_amount_php,
       0
     ),
-    declared_needs: firstValue(
+    declared_needs: formatNeedsList(firstValue(
       record.declared_needs,
       (assessment.recommended_aid_types || assessment.damage_categories || []).join(', '),
       ''
-    ),
+    )),
     rsbsa_number: firstValue(
       applicant.rsbsaNumber,
       applicant.rsbsa_number,
@@ -230,8 +231,7 @@ function usable(value) {
 }
 
 function humanizeCategory(category) {
-  const text = String(category).replace(/[_/]+/g, ' ').trim();
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+  return formatCategoryLabel(String(category).replace(/\//g, ' '));
 }
 
 // Values a saved recovery case can supply to the application form. Placeholders are left out.
