@@ -13,18 +13,25 @@ import {
   MapPin,
   CalendarDays,
   HandCoins,
-  ShieldAlert,
   Trash2,
   AlertTriangle,
   Send
 } from 'lucide-react';
-import { fetchAccountApplications, getApplicationProgram, getApplicationTitle } from '../utils/applicationStorage';
+import {
+  fetchAccountApplications,
+  getApplicationProgram,
+  getApplicationTitle,
+  readSavedApplications,
+  writeSavedApplications
+} from '../utils/applicationStorage';
 import {
   deleteRecoveryCase,
+  fetchRecoveryCaseImage,
   fetchCaseDeletionImpact,
-  fetchOwnedRecoveryCases
+  fetchOwnedRecoveryCases,
+  renameRecoveryCase
 } from '../utils/assessmentApi';
-import { getCaseNames, getCaseTitle, saveCaseName } from '../utils/caseNames';
+import { getCaseTitle } from '../utils/caseNames';
 import {
   describeCaseDeletion,
   findApplicationForProgram,
@@ -57,7 +64,7 @@ const SEVERITY_BADGE = {
 };
 
 const HOUSEHOLD_LABELS = {
-  applicant_name: 'Applicant Full Name',
+  applicant_name: 'Name',
   contact_number: 'Contact Number',
   household_size: 'Household members',
   household_members_count: 'Household members'
@@ -232,7 +239,7 @@ function Recommendations({ programs, applications, caseId, onApply, onOpenApplic
   );
 }
 
-function DeleteCaseDialog({ recoveryCase, caseTitle, csrfToken, onCancel, onDeleted }) {
+function DeleteCaseDialog({ recoveryCase, caseTitle, onCancel, onDeleted }) {
   const [impact, setImpact] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -262,7 +269,7 @@ function DeleteCaseDialog({ recoveryCase, caseTitle, csrfToken, onCancel, onDele
     setDeleting(true);
     setDeleteError('');
     try {
-      await deleteRecoveryCase(recoveryCase.case_id, csrfToken);
+      await deleteRecoveryCase(recoveryCase.case_id);
       onDeleted(recoveryCase.case_id);
     } catch (error) {
       setDeleteError(error.message);
@@ -338,7 +345,6 @@ function CaseDetail({
   onApplyToProgram,
   onOpenApplication,
   onNavigateToWorkflow,
-  csrfToken,
   onDeleted
 }) {
   const detail = getRecoveryCaseDetailModel(recoveryCase);
@@ -366,6 +372,28 @@ function CaseDetail({
   const canPrepare = Boolean(recoveryCase.case_id);
 
   const [tab, setTab] = useState('overview');
+  const [caseImageUrl, setCaseImageUrl] = useState('');
+  const [caseImageError, setCaseImageError] = useState('');
+  useEffect(() => {
+    if (!recoveryCase.image_available) return undefined;
+    let active = true;
+    let objectUrl = '';
+    fetchRecoveryCaseImage(recoveryCase.case_id)
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setCaseImageUrl(objectUrl);
+      })
+      .catch((requestError) => {
+        if (active) setCaseImageError(requestError.message);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      setCaseImageUrl('');
+      setCaseImageError('');
+    };
+  }, [recoveryCase.case_id, recoveryCase.image_available]);
   const tabsRef = useRef(null);
   const [tabEdges, setTabEdges] = useState({ left: false, right: false });
   const updateTabEdges = useCallback(() => {
@@ -460,7 +488,7 @@ function CaseDetail({
           type="button"
           className="btn btn-primary"
           disabled={!canPrepare}
-          onClick={() => onPrepareApplication(recoveryCase)}
+          onClick={() => onPrepareApplication(recoveryCase, relatedApplications)}
         >
           Prepare application <ArrowRight size={15} />
         </button>
@@ -477,7 +505,6 @@ function CaseDetail({
         <DeleteCaseDialog
           recoveryCase={recoveryCase}
           caseTitle={title}
-          csrfToken={csrfToken}
           onCancel={() => setConfirmingDelete(false)}
           onDeleted={onDeleted}
         />
@@ -515,6 +542,15 @@ function CaseDetail({
                   )}
                 </>
               ) : <p className="card-subheading">No assessment summary is available.</p>}
+              {recoveryCase.image_available && (
+                <figure className="recovery-case-image">
+                  {caseImageUrl
+                    ? <img src={caseImageUrl} alt={recoveryCase.image_name || 'Uploaded damage photo'} />
+                    : caseImageError
+                      ? <p role="alert">{caseImageError}</p>
+                      : <p role="status">Loading uploaded damage photo…</p>}
+                </figure>
+              )}
               {detail.damageCategories.length > 0 && (
                 <div className="chip-row">
                   {detail.damageCategories.map((category, index) => (
@@ -577,7 +613,7 @@ function CaseDetail({
             programs={eligibility.programs}
             applications={applications}
             caseId={recoveryCase.case_id}
-            onApply={(program) => onApplyToProgram(recoveryCase, program)}
+            onApply={(program) => onApplyToProgram(recoveryCase, program, relatedApplications)}
             onOpenApplication={onOpenApplication}
           />
         )}
@@ -596,7 +632,6 @@ function CaseDetail({
                   <p className="card-subheading">{[
                     getApplicationProgram(application) && `For ${getApplicationProgram(application)}`,
                     application.applicant_name,
-                    application.status
                   ].filter(Boolean).join(' · ')}</p>
                 </div>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenApplication(application)}>
@@ -620,7 +655,6 @@ function CaseDetail({
 
 export default function RecoveryCaseWorkspace({
   user,
-  csrfToken,
   initialCaseId = '',
   onOpenLogin,
   onStartAssessment,
@@ -634,13 +668,13 @@ export default function RecoveryCaseWorkspace({
   const [selectedCaseId, setSelectedCaseId] = useState('');
   const [loading, setLoading] = useState(false);
   const [applicationsLoading, setApplicationsLoading] = useState(false);
-  const [caseNames, setCaseNames] = useState(() => getCaseNames());
   const [error, setError] = useState('');
   const [applicationsError, setApplicationsError] = useState('');
   const isAccountUser = Boolean(user && !user.isGuest);
+  const canViewCases = Boolean(user?.id);
 
   const refresh = useCallback(async () => {
-    if (!isAccountUser) return;
+    if (!canViewCases) return;
     setLoading(true);
     setApplicationsLoading(true);
     setError('');
@@ -659,16 +693,18 @@ export default function RecoveryCaseWorkspace({
       })
       .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false));
-    const applicationRequest = fetchAccountApplications()
+    const applicationRequest = (isAccountUser
+      ? fetchAccountApplications()
+      : Promise.resolve(readSavedApplications()))
       .then(setApplications)
       .catch((requestError) => setApplicationsError(requestError.message))
       .finally(() => setApplicationsLoading(false));
 
     await Promise.all([caseRequest, applicationRequest]);
-  }, [initialCaseId, isAccountUser]);
+  }, [canViewCases, initialCaseId, isAccountUser]);
 
   useEffect(() => {
-    if (!isAccountUser) {
+    if (!canViewCases) {
       setCases([]);
       setApplications([]);
       setSelectedCaseId('');
@@ -677,7 +713,7 @@ export default function RecoveryCaseWorkspace({
       return;
     }
     refresh();
-  }, [isAccountUser, refresh]);
+  }, [canViewCases, refresh]);
 
   // Only show the full-page loader on first load; keep the list on screen while refreshing.
   const listView = useMemo(
@@ -686,42 +722,36 @@ export default function RecoveryCaseWorkspace({
   );
   const selectedCase = cases.find((item) => item.case_id === selectedCaseId);
 
-  const renameCase = (caseId, name) => setCaseNames(saveCaseName(caseId, name));
+  const renameCase = async (caseId, name) => {
+    try {
+      const updated = await renameRecoveryCase(caseId, name);
+      setCases((current) => current.map((item) => (
+        item.case_id === caseId ? { ...item, custom_name: updated.custom_name } : item
+      )));
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
 
   const handleCaseDeleted = (caseId) => {
     setCases((current) => current.filter((item) => item.case_id !== caseId));
-    setCaseNames(saveCaseName(caseId, ''));
     setSelectedCaseId('');
     // Saved applications stay, but are no longer linked to the deleted case.
-    setApplications((current) => current.map((application) => (
-      application.case_id === caseId
-        ? { ...application, case_id: null, assessment_id: null }
-        : application
-    )));
+    setApplications((current) => {
+      const updated = current.map((application) => (
+        application.case_id === caseId
+          ? { ...application, case_id: null, assessment_id: null }
+          : application
+      ));
+      if (!isAccountUser) writeSavedApplications(updated);
+      return updated;
+    });
   };
 
   const selectCase = (caseId) => {
     setSelectedCaseId(caseId);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-
-  if (!isAccountUser) {
-    return (
-      <div className="modern-card recovery-case-guest">
-        <div className="modern-card-header">
-          <div>
-            <h1 className="card-heading">Sign in to view your cases</h1>
-          </div>
-          <ShieldAlert size={25} color="var(--primary)" aria-hidden />
-        </div>
-        <p className="card-subheading">Guest assessments aren't saved to an account.</p>
-        <div className="recovery-case-actions">
-          <button type="button" className="btn btn-primary" onClick={onOpenLogin}>Sign In</button>
-          <button type="button" className="btn btn-secondary" onClick={onStartAssessment}>Start New Case</button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="recovery-case-workspace">
@@ -735,6 +765,12 @@ export default function RecoveryCaseWorkspace({
           </button>
         </div>
       </div>
+      {!isAccountUser && canViewCases && (
+        <div className="modern-card recovery-case-guest-note">
+          <p className="card-subheading">Guest cases are tied to this session. Sign in to keep them with your account.</p>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenLogin}>Sign in</button>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="recovery-case-error">
@@ -742,22 +778,28 @@ export default function RecoveryCaseWorkspace({
           <button type="button" className="btn btn-secondary btn-sm" onClick={refresh}>Try again</button>
         </div>
       )}
+      {!canViewCases && (
+        <div className="modern-card recovery-case-empty">
+          <p className="card-subheading">Starting your guest session…</p>
+          <button type="button" className="btn btn-secondary" onClick={onStartAssessment}>Start New Case</button>
+        </div>
+      )}
 
-      {listView.state === 'loading' && <p role="status" className="modern-card">Loading your recovery cases…</p>}
-      {listView.state === 'error' && (
+      {canViewCases && listView.state === 'loading' && <p role="status" className="modern-card">Loading your recovery cases…</p>}
+      {canViewCases && listView.state === 'error' && (
         <div className="modern-card recovery-case-empty">
           <p>Your recovery cases could not be loaded.</p>
           <button type="button" className="btn btn-primary" onClick={refresh}>Try again</button>
         </div>
       )}
-      {listView.state === 'empty' && (
+      {canViewCases && listView.state === 'empty' && (
         <div className="modern-card recovery-case-empty">
           <h2 className="card-heading">No saved recovery cases yet</h2>
           <button type="button" className="btn btn-primary" onClick={onStartAssessment}>Start New Case</button>
         </div>
       )}
 
-      {listView.state === 'list' && (
+      {canViewCases && listView.state === 'list' && (
         <div className={`recovery-case-workspace-grid${selectedCase ? ' has-selection' : ''}`}>
           <section className="modern-card recovery-case-list-panel" aria-label="Your Recovery Cases">
             <div className="recovery-case-list-heading">
@@ -776,7 +818,7 @@ export default function RecoveryCaseWorkspace({
                     onClick={() => selectCase(recoveryCase.case_id)}
                   >
                     <span className="recovery-case-list-top">
-                      <strong>{getCaseTitle(recoveryCase, caseNames)}</strong>
+                      <strong>{getCaseTitle(recoveryCase)}</strong>
                       {recoveryCase.severity_level && <span className="sr-only">{`Severity: ${recoveryCase.severity_level}`}</span>}
                     </span>
                     <span className="recovery-case-list-meta"><MapPin size={13} aria-hidden /> {getRecoveryCaseDetailModel(recoveryCase).location || 'Location not recorded'}</span>
@@ -793,7 +835,7 @@ export default function RecoveryCaseWorkspace({
             <CaseDetail
               key={selectedCase.case_id}
               recoveryCase={selectedCase}
-              customName={caseNames[selectedCase.case_id] || ''}
+              customName={selectedCase.custom_name || ''}
               onRename={renameCase}
               applications={applications}
               applicationsLoading={applicationsLoading}
@@ -803,7 +845,6 @@ export default function RecoveryCaseWorkspace({
               onApplyToProgram={onApplyToProgram}
               onOpenApplication={onOpenApplication}
               onNavigateToWorkflow={onNavigateToWorkflow}
-              csrfToken={csrfToken}
               onDeleted={handleCaseDeleted}
             />
           ) : (

@@ -86,8 +86,15 @@ export async function analyzeDisasterDamage({
       if (err.code === 'IRRELEVANT_IMAGE' || err.code === 'NO_DAMAGE_DETECTED') {
         throw err;
       }
+      const providerCode = err.code || err.status || err.error?.code || 'unknown';
+      console.error('Gemini damage analysis request failed:', {
+        model: err.model || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+        providerCode,
+        message: err.message || 'Unknown Gemini API error.'
+      });
       const unavailable = new Error('The AI damage analysis service is temporarily unavailable. Please try again in a few moments, or use the Manual Checklist method instead.');
       unavailable.code = 'AI_UNAVAILABLE';
+      unavailable.providerCode = providerCode;
       unavailable.cause = err;
       throw unavailable;
     }
@@ -159,6 +166,7 @@ DO NOT include markdown fences, code blocks, or extraneous text. Return ONLY the
     : prompt;
 
   let lastError;
+  let lastModel;
   const configuredModel = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const models = [...new Set([configuredModel, 'gemini-3.1-flash-lite'])];
   for (const model of models) {
@@ -168,7 +176,6 @@ DO NOT include markdown fences, code blocks, or extraneous text. Return ONLY the
           model,
           contents,
           config: {
-            temperature: 0.2,
             responseMimeType: 'application/json'
           }
         });
@@ -199,6 +206,7 @@ DO NOT include markdown fences, code blocks, or extraneous text. Return ONLY the
         return parsed;
       } catch (error) {
         lastError = error;
+        lastModel = model;
         if (error.code === 'IRRELEVANT_IMAGE' || error.code === 'NO_DAMAGE_DETECTED') throw error;
         const status = Number(error.status || error.code || error.error?.code);
         if (attempt === 3 || ![429, 500, 502, 503, 504].includes(status)) break;
@@ -206,7 +214,9 @@ DO NOT include markdown fences, code blocks, or extraneous text. Return ONLY the
       }
     }
   }
-  throw lastError || new Error('Gemini returned no response.');
+  const failure = lastError || new Error('Gemini returned no response.');
+  failure.model = lastModel;
+  throw failure;
 }
 
 function attachDatabaseSubsidies(analysis, disasterType) {

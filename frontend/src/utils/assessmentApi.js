@@ -1,4 +1,6 @@
-export async function runDamageAssessment(formPayload, csrfToken) {
+import { apiFetch } from './apiFetch.js';
+
+export async function runDamageAssessment(formPayload) {
   const body = new FormData();
 
   Object.entries(formPayload).forEach(([key, value]) => {
@@ -13,9 +15,8 @@ export async function runDamageAssessment(formPayload, csrfToken) {
 
   let response;
   try {
-    response = await fetch('/api/assessments', {
+    response = await apiFetch('/api/assessments', {
       method: 'POST',
-      headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
       body
     });
   } catch (error) {
@@ -32,6 +33,9 @@ export async function runDamageAssessment(formPayload, csrfToken) {
 
   const error = new Error(payload.error || 'The damage assessment could not be completed.');
   error.code = payload.code || 'ASSESSMENT_FAILED';
+  error.firebaseCode = payload.firebaseCode;
+  error.stage = payload.stage;
+  error.diagnosticCode = payload.diagnosticCode;
   error.isRelevanceError = error.code === 'IRRELEVANT_IMAGE';
   throw error;
 }
@@ -41,9 +45,7 @@ export async function fetchOwnedRecoveryCases() {
   let page = 1;
   let totalPages = 1;
   while (page <= totalPages) {
-    const response = await fetch(`/api/assessments?limit=100&page=${page}`, {
-      credentials: 'include'
-    });
+    const response = await apiFetch(`/api/assessments?limit=100&page=${page}`);
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) {
       throw new Error(result.error || 'Unable to load recovery cases.');
@@ -55,12 +57,10 @@ export async function fetchOwnedRecoveryCases() {
   return cases;
 }
 
-async function caseRequest(path, { csrfToken, ...options } = {}) {
-  const response = await fetch(path, {
-    credentials: 'include',
+async function caseRequest(path, options = {}) {
+  const response = await apiFetch(path, {
     ...options,
     headers: {
-      ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
       ...options.headers
     }
   });
@@ -77,9 +77,26 @@ export async function fetchCaseDeletionImpact(caseId) {
   return result.data;
 }
 
-export async function deleteRecoveryCase(caseId, csrfToken) {
+export async function deleteRecoveryCase(caseId) {
   await caseRequest(`/api/assessments/${encodeURIComponent(caseId)}`, {
-    method: 'DELETE',
-    csrfToken
+    method: 'DELETE'
   });
+}
+
+export async function renameRecoveryCase(caseId, name) {
+  const result = await caseRequest(`/api/assessments/${encodeURIComponent(caseId)}/name`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name })
+  });
+  return result.data;
+}
+
+export async function fetchRecoveryCaseImage(caseId) {
+  const response = await apiFetch(`/api/assessments/${encodeURIComponent(caseId)}/image`);
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error || 'Unable to load the case image.');
+  }
+  return response.blob();
 }

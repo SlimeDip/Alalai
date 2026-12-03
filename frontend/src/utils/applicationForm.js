@@ -1,3 +1,5 @@
+import { formatCategoryLabel } from './textClean.js';
+
 function firstValue(...values) {
   return values.find((value) => value !== undefined && value !== null);
 }
@@ -14,6 +16,25 @@ function parseSubsidies(value) {
   }
 }
 
+export function calculateAge(birthDate, today = new Date()) {
+  if (typeof birthDate !== 'string') return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate);
+  if (!match) return '';
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth[month - 1]) return '';
+
+  let age = today.getFullYear() - year;
+  if (today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) {
+    age -= 1;
+  }
+  return age >= 0 ? age : '';
+}
+
 export function createApplicationFormData(initialData, user) {
   const record = initialData?.fullRecord || {};
   const applicant = initialData?.applicant || record;
@@ -22,6 +43,11 @@ export function createApplicationFormData(initialData, user) {
   const subsidy = initialData?.subsidy || {};
   const savedSubsidies = parseSubsidies(record.applied_subsidies);
   const selectedCaseId = firstValue(initialData?.caseId, record.case_id);
+  const birthDate = firstValue(applicant.birthDate, applicant.birth_date, profile.birthDate, '');
+  const assessedNeeds = (assessment.recommended_aid_types || assessment.damage_categories || [])
+    .map(formatCategoryLabel)
+    .filter(Boolean)
+    .join(', ');
 
   return {
     id: firstValue(record.id, record.application_id, ''),
@@ -35,8 +61,12 @@ export function createApplicationFormData(initialData, user) {
       profile.name,
       ''
     ),
-    applicant_age: firstValue(applicant.applicantAge, applicant.applicant_age, ''),
-    birth_date: firstValue(applicant.birthDate, applicant.birth_date, ''),
+    applicant_age: firstValue(
+      applicant.applicantAge,
+      applicant.applicant_age,
+      calculateAge(birthDate)
+    ),
+    birth_date: birthDate,
     sex: firstValue(applicant.sex, profile.sex, ''),
     civil_status: firstValue(
       applicant.civilStatus,
@@ -53,6 +83,7 @@ export function createApplicationFormData(initialData, user) {
     valid_id_type: firstValue(
       applicant.validIdType,
       applicant.valid_id_type,
+      profile.validIdType || 'Philippine National ID (PhilSys)',
       'Philippine National ID (PhilSys)'
     ),
     valid_id_number: firstValue(
@@ -93,10 +124,22 @@ export function createApplicationFormData(initialData, user) {
       record.beneficiary_category,
       ''
     ),
-    representative_name: firstValue(record.representative_name, ''),
-    representative_relationship: firstValue(record.representative_relationship, ''),
-    representative_contact: firstValue(record.representative_contact, ''),
-    barangay_certificate_reference: firstValue(record.barangay_certificate_reference, ''),
+    representative_name: firstValue(applicant.representative_name, record.representative_name, ''),
+    representative_relationship: firstValue(
+      applicant.representative_relationship,
+      record.representative_relationship,
+      ''
+    ),
+    representative_contact: firstValue(
+      applicant.representative_contact,
+      record.representative_contact,
+      ''
+    ),
+    barangay_certificate_reference: firstValue(
+      applicant.barangay_certificate_reference,
+      record.barangay_certificate_reference,
+      ''
+    ),
     spouse_name: firstValue(
       applicant.spouseName,
       applicant.spouse_name,
@@ -148,8 +191,9 @@ export function createApplicationFormData(initialData, user) {
       0
     ),
     declared_needs: firstValue(
+      applicant.declared_needs,
       record.declared_needs,
-      (assessment.recommended_aid_types || assessment.damage_categories || []).join(', '),
+      assessedNeeds,
       ''
     ),
     rsbsa_number: firstValue(
@@ -183,7 +227,7 @@ export function createApplicationFormData(initialData, user) {
       ''
     ),
     sworn_attestation: false,
-    status: firstValue(record.status, 'DRAFT')
+    status: ''
   };
 }
 
@@ -259,8 +303,7 @@ export function getCaseAutofillValues(recoveryCase) {
 
 /**
  * Applies case values to the form without overwriting anything the user typed themselves.
- * Returns the new form data, the fields that changed (for the notice) and their previous values
- * (so the fill can be undone).
+ * Returns the updated form data, the fields that changed, and their previous values.
  */
 export function applyCaseAutofill(formData, caseValues, editedFields = new Set()) {
   const next = { ...formData };

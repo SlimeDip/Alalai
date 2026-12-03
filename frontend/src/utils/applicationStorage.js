@@ -1,3 +1,5 @@
+import { apiFetch } from './apiFetch.js';
+
 export const readSavedApplications = () => {
   try {
     const saved = localStorage.getItem('alalai_applications');
@@ -60,13 +62,11 @@ export function renameBrowserApplication(id, name) {
   return next;
 }
 
-async function request(path, { csrfToken, ...options } = {}) {
-  const response = await fetch(path, {
-    credentials: 'include',
+async function request(path, options = {}) {
+  const response = await apiFetch(path, {
     ...options,
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
       ...options.headers
     }
   });
@@ -95,30 +95,27 @@ export async function fetchAccountApplications() {
   return applications;
 }
 
-export async function saveAccountApplication(application, csrfToken) {
+export async function saveAccountApplication(application) {
   const existingId = application.id?.startsWith('APP-') ? application.id : null;
   const result = await request(
     existingId ? `/api/applications/${encodeURIComponent(existingId)}` : '/api/applications',
     {
       method: existingId ? 'PUT' : 'POST',
-      csrfToken,
       body: JSON.stringify(application)
     }
   );
   return result.data;
 }
 
-export async function deleteAccountApplication(id, csrfToken) {
+export async function deleteAccountApplication(id) {
   await request(`/api/applications/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    csrfToken
+    method: 'DELETE'
   });
 }
 
-export async function renameAccountApplication(id, name, csrfToken) {
+export async function renameAccountApplication(id, name) {
   const result = await request(`/api/applications/${encodeURIComponent(id)}/name`, {
     method: 'PATCH',
-    csrfToken,
     body: JSON.stringify({ name: normalizeApplicationName(name) })
   });
   return result.data;
@@ -135,7 +132,7 @@ let migrationInFlight = null;
 // Moves browser-only records into the signed-in account. A record is removed from the browser
 // only after the server has saved it; records the server rejects (for example, ones with no
 // aid program) stay in the browser so nothing is lost.
-export function migrateBrowserApplications(csrfToken) {
+export function migrateBrowserApplications() {
   if (migrationInFlight) return migrationInFlight;
 
   migrationInFlight = (async () => {
@@ -143,9 +140,9 @@ export function migrateBrowserApplications(csrfToken) {
     for (const record of readSavedApplications()) {
       const { id, reference_number: _reference, saved_at: _savedAt, application_name: name, ...payload } = record;
       try {
-        const saved = await saveAccountApplication(payload, csrfToken);
+        const saved = await saveAccountApplication(payload);
         if (name) {
-          await renameAccountApplication(saved.id, name, csrfToken).catch(() => {});
+          await renameAccountApplication(saved.id, name).catch(() => {});
         }
         removeBrowserApplication(id);
         outcome.migrated += 1;

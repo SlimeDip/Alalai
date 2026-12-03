@@ -1,10 +1,10 @@
-async function request(path, { csrfToken, ...options } = {}) {
-  const response = await fetch(path, {
-    credentials: 'include',
+import { apiFetch } from './apiFetch.js';
+
+async function request(path, options = {}) {
+  const response = await apiFetch(path, {
     ...options,
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
       ...options.headers
     }
   });
@@ -25,22 +25,20 @@ export async function fetchAidLedger(caseId = '') {
   return request(`/api/aid${query}`);
 }
 
-export async function createAidRecord(record, csrfToken) {
+export async function createAidRecord(record) {
   return (await request('/api/aid', {
     method: 'POST',
-    csrfToken,
     body: JSON.stringify(record)
   })).data;
 }
 
-export async function updateAidRecord(id, record, csrfToken) {
+export async function updateAidRecord(id, record) {
   return (await request(`/api/aid/${encodeURIComponent(id)}`, {
     method: 'PUT',
-    csrfToken,
     body: JSON.stringify(record)
   })).data;
 }
 
-export async function deleteAidRecord(id, csrfToken) {
-  await request(`/api/aid/${encodeURIComponent(id)}`, { method: 'DELETE', csrfToken });
+export async function deleteAidRecord(id) {
+  await request(`/api/aid/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }

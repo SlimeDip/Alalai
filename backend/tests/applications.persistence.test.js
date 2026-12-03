@@ -31,6 +31,17 @@ let photoDocumentId;
 let photoStoredName;
 let temporaryDirectory;
 let privateDocumentDirectory;
+const nativeFetch = globalThis.fetch;
+
+globalThis.fetch = (input, init = {}) => {
+  const headers = new Headers(init.headers || {});
+  const cookie = headers.get('cookie');
+  if (cookie?.startsWith('test:')) {
+    headers.delete('cookie');
+    headers.set('Authorization', `Bearer ${cookie}`);
+  }
+  return nativeFetch(input, { ...init, headers });
+};
 
 async function unusedPort() {
   const listener = createServer();
@@ -80,23 +91,39 @@ async function api(pathname, { method = 'GET', body, session = true, token = csr
   return { response, result: await response.json() };
 }
 
+function firebaseTestToken(email, {
+  uid, verified = true, name = 'Test Resident', anonymous = false
+} = {}) {
+  const identity = {
+    uid: uid || `test-${Buffer.from(email).toString('base64url')}`,
+    email,
+    email_verified: verified,
+    name
+  };
+  if (anonymous) identity.firebase = { sign_in_provider: 'anonymous' };
+  return `test:${encodeURIComponent(JSON.stringify(identity))}`;
+}
+
 async function register(email) {
-  const response = await fetch(`${baseUrl}/api/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const token = firebaseTestToken(email);
+  const response = await fetch(`${baseUrl}/api/auth/me`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
     body: JSON.stringify({
       firstName: 'Test',
       lastName: 'Resident',
-      email,
-      password: 'a-strong-test-password'
+      mobile: ''
     })
   });
   const result = await response.json();
-  assert.equal(response.status, 201);
+  assert.equal(response.status, 200);
   return {
     userId: result.data.id,
-    cookie: response.headers.get('set-cookie').split(';')[0],
-    csrfToken: result.csrfToken
+    cookie: token,
+    csrfToken: 'test-csrf-unused'
   };
 }
 
@@ -172,6 +199,8 @@ before(async () => {
       DISASTER_RELIEF_DB_PATH: databasePath,
       PRIVATE_DOCUMENTS_DIR: privateDocumentDirectory,
       NODE_ENV: 'test',
+      FIREBASE_STORAGE_BUCKET: '',
+      FIREBASE_PROJECT_ID: 'alalai-test-project',
       ALALAI_E2E_TEST_ROOT: temporaryDirectory,
       ALALAI_E2E_BACKEND_DIR: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
       ALALAI_TEST_ASSESSMENT_MOCK: '1'
@@ -235,6 +264,110 @@ after(async () => {
   }
 });
 
+test('Firebase ID tokens authenticate API requests and only verified emails link legacy accounts', async () => {
+  const email = 'legacy-firebase-link@example.test';
+  const legacyUserId = 'USR-LEGACY-FIREBASE-LINK';
+  database.prepare(`
+    INSERT INTO users (user_id, full_name, email, password_hash)
+    VALUES (?, ?, ?, ?)
+  `).run(legacyUserId, 'Legacy Resident', email, 'legacy-password-hash');
+
+  const unverifiedToken = firebaseTestToken(email, { uid: 'firebase-unverified-link', verified: false });
+  const unverified = await nativeFetch(`${baseUrl}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${unverifiedToken}` }
+  });
+  assert.equal(unverified.status, 403);
+  assert.equal(
+    database.prepare('SELECT firebase_uid FROM users WHERE user_id = ?').get(legacyUserId).firebase_uid,
+    null
+  );
+
+  const verifiedToken = firebaseTestToken(email, { uid: 'firebase-verified-link' });
+  const linked = await nativeFetch(`${baseUrl}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${verifiedToken}` }
+  });
+  const linkedResult = await linked.json();
+  assert.equal(linked.status, 200);
+  assert.equal(linkedResult.data.id, legacyUserId);
+  assert.equal(
+    database.prepare('SELECT firebase_uid FROM users WHERE user_id = ?').get(legacyUserId).firebase_uid,
+    'firebase-verified-link'
+  );
+
+  const cookieOnly = await nativeFetch(`${baseUrl}/api/applications`, {
+    headers: { Cookie: 'tulong_bayan_session=legacy-session' }
+  });
+  assert.equal(cookieOnly.status, 401);
+});
+
+test('account profile saves and returns the valid ID type', async () => {
+  const token = firebaseTestToken('valid-id-type@example.test');
+  const response = await nativeFetch(`${baseUrl}/api/auth/me`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      firstName: 'Valid',
+      lastName: 'Resident',
+      mobile: '',
+      validIdType: 'Senior Citizen ID'
+    })
+  });
+  const updated = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(updated.data.validIdType, 'Senior Citizen ID');
+
+  const profileResponse = await nativeFetch(`${baseUrl}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const profile = await profileResponse.json();
+  assert.equal(profileResponse.status, 200);
+  assert.equal(profile.data.validIdType, 'Senior Citizen ID');
+});
+
+test('anonymous Firebase cases transfer to the permanent account after sign-in', async () => {
+  const anonymousToken = firebaseTestToken('', {
+    uid: 'anonymous-case-transfer',
+    anonymous: true
+  });
+  const form = new FormData();
+  form.append('disasterType', 'Typhoon');
+  form.append('damageDescription', 'Synthetic guest case.');
+  form.append('applicantName', 'Guest Resident');
+  form.append('province', 'Synthetic Province');
+  form.append('cityMunicipality', 'Test City');
+  form.append('barangay', 'Test Barangay');
+  const createResponse = await nativeFetch(`${baseUrl}/api/assessments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${anonymousToken}` },
+    body: form
+  });
+  const created = await createResponse.json();
+  assert.equal(createResponse.status, 200);
+
+  const permanentToken = firebaseTestToken('guest-transfer@example.test', {
+    uid: 'permanent-case-owner'
+  });
+  const transferResponse = await nativeFetch(`${baseUrl}/api/assessments/transfer-anonymous`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${permanentToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ anonymousIdToken: anonymousToken })
+  });
+  assert.equal(transferResponse.status, 200);
+
+  const listResponse = await nativeFetch(`${baseUrl}/api/assessments`, {
+    headers: { Authorization: `Bearer ${permanentToken}` }
+  });
+  const listed = await listResponse.json();
+  assert.equal(listResponse.status, 200);
+  assert.ok(listed.data.some((recoveryCase) => recoveryCase.case_id === created.assessmentId));
+});
+
 test('authenticated assessments retain the signed-in owner and matcher explanations', async () => {
   const form = new FormData();
   form.append('disasterType', 'Typhoon');
@@ -275,6 +408,28 @@ test('authenticated assessments retain the signed-in owner and matcher explanati
     item_category: 'structural_roofing',
     description: 'Synthetic test roof damage.'
   }]);
+});
+
+test('AI assessment photos are analyzed temporarily without Firebase Storage', async () => {
+  const form = new FormData();
+  form.append('disasterType', 'Typhoon');
+  form.append('damageDescription', 'Synthetic test roof damage.');
+  form.append('damageImage', new Blob(['temporary image bytes'], { type: 'image/png' }), 'roof.png');
+  const response = await fetch(`${baseUrl}/api/assessments`, {
+    method: 'POST',
+    headers: { Cookie: cookie, 'X-CSRF-Token': csrfToken },
+    body: form
+  });
+  const result = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.match(result.data.damage_summary, /temporary image received/);
+  assert.equal(result.data.image_available, false);
+
+  const imageResponse = await fetch(`${baseUrl}/api/assessments/${result.data.case_id}/image`, {
+    headers: { Cookie: cookie, 'X-CSRF-Token': csrfToken }
+  });
+  assert.equal(imageResponse.status, 404);
 });
 
 test('authenticated applications persist, update in place, retain case data, and enforce ownership', async () => {
@@ -383,20 +538,9 @@ test('authenticated applications persist, update in place, retain case data, and
   });
   assert.equal(restoreCurrentSelection.response.status, 200);
 
-  const loggedOut = await api('/api/auth/logout', { method: 'POST' });
-  assert.equal(loggedOut.response.status, 200);
-  const loggedIn = await fetch(`${baseUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      email: 'first@example.test',
-      password: 'a-strong-test-password'
-    })
-  });
-  const loginResult = await loggedIn.json();
-  assert.equal(loggedIn.status, 200);
-  cookie = loggedIn.headers.get('set-cookie').split(';')[0];
-  csrfToken = loginResult.csrfToken;
+  const firstUserAgain = await register('first@example.test');
+  cookie = firstUserAgain.cookie;
+  csrfToken = firstUserAgain.csrfToken;
   const afterRelogin = await api('/api/applications');
   assert.equal(afterRelogin.result.data.length, 1);
   assert.equal(afterRelogin.result.data[0].id, applicationId);
@@ -1152,11 +1296,11 @@ test('recovery cases report their impact and are deleted only by their owner', a
   });
   assert.equal(foreignDelete.status, 404);
 
-  const missingCsrf = await fetch(`${baseUrl}/api/assessments/${deletableCaseId}`, {
+  const missingToken = await api(`/api/assessments/${deletableCaseId}`, {
     method: 'DELETE',
-    headers: { Cookie: cookie }
+    session: false
   });
-  assert.equal(missingCsrf.status, 403);
+  assert.equal(missingToken.response.status, 401);
 
   const deleted = await api(`/api/assessments/${deletableCaseId}`, { method: 'DELETE' });
   assert.equal(deleted.response.status, 200);

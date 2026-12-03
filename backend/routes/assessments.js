@@ -5,7 +5,23 @@ import db from '../database.js';
 import { analyzeDisasterDamage } from '../services/aiService.js';
 import { buildManualAssessment, describeManualInput, normalizeManualInput } from '../services/manualAssessment.js';
 import { sanitizeValue, UnsafeInputError } from '../middleware/sanitize.js';
-import { optionalAuthenticatedUser, requireAuthenticatedUser } from './auth.js';
+import { requireAuthenticatedUser, verifyFirebaseToken } from './auth.js';
+import {
+  deleteRecoveryCase,
+  getRecoveryCase,
+  listRecoveryCases,
+  saveRecoveryCase,
+  transferRecoveryCases
+} from '../services/recoveryCaseStore.js';
+import {
+  listUserRecords,
+  transferUserRecords,
+  unlinkCaseUserRecords
+} from '../services/firebaseDataStore.js';
+import {
+  deletePrivateImage,
+  readPrivateImage
+} from '../services/firebaseStorage.js';
 
 const router = express.Router();
 const DISASTER_TYPES = new Set([
@@ -30,7 +46,41 @@ const upload = multer({
   }
 });
 
+router.post('/transfer-anonymous', requireAuthenticatedUser, async (req, res) => {
+  const anonymousIdToken = req.body?.anonymousIdToken;
+  if (typeof anonymousIdToken !== 'string' || anonymousIdToken.length > 6000) {
+    return res.status(400).json({ success: false, error: 'A valid anonymous session token is required.' });
+  }
+  if (!req.user.email) {
+    return res.status(403).json({ success: false, error: 'Sign in to a permanent account before transferring cases.' });
+  }
+
+  let anonymousIdentity;
+  try {
+    anonymousIdentity = await verifyFirebaseToken(anonymousIdToken);
+  } catch {
+    return res.status(403).json({ success: false, error: 'Unable to verify the previous guest session.' });
+  }
+  if (
+    anonymousIdentity.firebase?.sign_in_provider !== 'anonymous'
+    || anonymousIdentity.uid === req.firebaseUid
+  ) {
+    return res.status(403).json({ success: false, error: 'The source session is not an eligible anonymous account.' });
+  }
+
+  try {
+    await transferRecoveryCases(anonymousIdentity.uid, req.firebaseUid);
+    await transferUserRecords(anonymousIdentity.uid, req.firebaseUid, req.user.user_id);
+
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('Unable to transfer anonymous recovery cases:', error);
+    return res.status(503).json({ success: false, error: 'Unable to transfer guest cases right now. Please try again.' });
+  }
+});
+
 function parseEligibilityResults(value) {
+  if (Array.isArray(value)) return value;
   if (typeof value !== 'string' || !value.trim()) return null;
 
   try {
@@ -42,6 +92,7 @@ function parseEligibilityResults(value) {
 }
 
 function parseJsonArray(value) {
+  if (Array.isArray(value)) return value;
   if (typeof value !== 'string' || !value.trim()) return [];
 
   try {
@@ -53,12 +104,8 @@ function parseJsonArray(value) {
 }
 
 function formatRecoveryCase(row) {
-  const lossRecords = db.prepare(`
-    SELECT * FROM loss_records WHERE case_id = ? ORDER BY created_at ASC
-  `).all(row.case_id);
-  const recoveryPlans = db.prepare(`
-    SELECT * FROM recovery_plans WHERE case_id = ? ORDER BY created_at ASC
-  `).all(row.case_id);
+  const lossRecords = Array.isArray(row.loss_records) ? row.loss_records : [];
+  const recoveryPlans = Array.isArray(row.recovery_plans) ? row.recovery_plans : [];
 
   return {
     id: row.case_id,
@@ -84,7 +131,10 @@ function formatRecoveryCase(row) {
     suggested_actions: parseJsonArray(row.suggested_actions),
     created_at: row.created_at,
     loss_records: lossRecords,
-    recovery_plans: recoveryPlans
+    recovery_plans: recoveryPlans,
+    custom_name: row.custom_name || null,
+    image_available: Boolean(row.image_storage_path),
+    image_name: row.image_name || null
   };
 }
 
@@ -98,9 +148,17 @@ function parseJsonField(value) {
   }
 }
 
-// Run damage assessment and save the result to SQLite. Manual checklist submissions are scored
+function isFirestorePermissionDenied(error) {
+  return error?.code === 7
+    || String(error?.code) === '7'
+    || String(error?.code).toLowerCase() === 'permission-denied'
+    || String(error?.code).toUpperCase() === 'PERMISSION_DENIED';
+}
+
+// Run damage assessment and save the result to Firestore. Manual checklist submissions are scored
 // by deterministic rules; only the AI Smart Assistant path calls Gemini.
-router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async (req, res) => {
+router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (req, res) => {
+  let stage = 'request-validation';
   try {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       return res.status(400).json({
@@ -216,6 +274,7 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
 
     const location = [barangay, cityMunicipality, province].filter(Boolean).join(', ') || 'Philippines';
 
+    stage = 'damage-analysis';
     const assessmentResult = isManual
       ? buildManualAssessment({ disasterType, ...manualInput })
       : await analyzeDisasterDamage({
@@ -226,6 +285,7 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
         image: req.file
       });
     const assessmentId = 'CASE-' + crypto.randomUUID();
+    stage = 'assessment-result-validation';
     const damageCategories = assessmentResult.damage_categories || [];
     const lossCategories = damageCategories.length ? damageCategories : ['general'];
     const estimatedCostMin = Number(assessmentResult.estimated_cost_min) || 0;
@@ -233,46 +293,49 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
     if (!Array.isArray(assessmentResult.eligibility_results)) {
       throw new TypeError('Assessment eligibility results are unavailable.');
     }
-    const insertCase = db.prepare(`
-      INSERT INTO recovery_cases (
-        case_id, user_id, applicant_name, contact_number, disaster_type,
-        incident_date, province, city_municipality, barangay, severity_level,
-        severity_score, estimated_cost_min, estimated_cost_max,
-        damage_categories, recommended_subsidies, eligibility_results, safety_precautions,
-        damage_summary, urgency, suggested_actions
-      ) VALUES (
-        @case_id, @user_id, @applicant_name, @contact_number, @disaster_type,
-        @incident_date, @province, @city_municipality, @barangay, @severity_level,
-        @severity_score, @estimated_cost_min, @estimated_cost_max,
-        @damage_categories, @recommended_subsidies, @eligibility_results, @safety_precautions,
-        @damage_summary, @urgency, @suggested_actions
-      )
-    `);
-    const insertLoss = db.prepare(`
-      INSERT INTO loss_records (
-        loss_record_id, case_id, item_name, item_category, condition,
-        loss_type, estimated_loss_php, description
-      ) VALUES (
-        @loss_record_id, @case_id, @item_name, @item_category, @condition,
-        @loss_type, @estimated_loss_php, @description
-      )
-    `);
-    const insertRecoveryPlan = db.prepare(`
-      INSERT INTO recovery_plans (
-        plan_id, case_id, category, estimated_cost_php, priority_level
-      ) VALUES (
-        @plan_id, @case_id, @category, @estimated_cost_php, @priority_level
-      )
-    `);
     const severityLevel = assessmentResult.severity_level || 'Low';
     const priorityLevel = severityLevel === 'Catastrophic' || severityLevel === 'Severe'
       ? 'High'
       : severityLevel === 'Moderate' ? 'Medium' : 'Low';
-
-    const saveAssessment = db.transaction(() => {
-      insertCase.run({
+    const createdAt = new Date().toISOString();
+    const lossRecords = lossCategories.map((category) => {
+      const normalizedCategory = String(category);
+      const loweredCategory = normalizedCategory.toLowerCase();
+      const lossType = ['structural', 'agricultural', 'livelihood', 'general']
+        .find((type) => loweredCategory.includes(type)) || 'general';
+      return {
+        loss_record_id: 'LOSS-' + crypto.randomUUID(),
         case_id: assessmentId,
-        user_id: req.user?.user_id ?? null,
+        item_name: normalizedCategory,
+        item_category: normalizedCategory,
+        condition: severityLevel,
+        loss_type: lossType,
+        estimated_loss_php: estimatedCostMax / lossCategories.length,
+        description: damageDescription || '',
+        created_at: createdAt,
+        updated_at: createdAt
+      };
+    });
+    const recoveryPlans = lossCategories.map((category) => ({
+      plan_id: 'PLAN-' + crypto.randomUUID(),
+      case_id: assessmentId,
+      category: String(category),
+      estimated_cost_php: estimatedCostMax / lossCategories.length,
+      priority_level: priorityLevel,
+      status: 'PENDING',
+      created_at: createdAt,
+      updated_at: createdAt
+    }));
+
+    stage = 'firestore-save';
+    try {
+      await saveRecoveryCase({
+        case_id: assessmentId,
+        owner_uid: req.firebaseUid,
+        custom_name: null,
+        image_storage_path: null,
+        image_mime_type: null,
+        image_name: null,
         applicant_name: applicantName,
         contact_number: contactNumber,
         disaster_type: disasterType,
@@ -284,44 +347,33 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
         severity_score: Number(assessmentResult.severity_score) || 0,
         estimated_cost_min: estimatedCostMin,
         estimated_cost_max: estimatedCostMax,
-        damage_categories: JSON.stringify(damageCategories),
-        recommended_subsidies: JSON.stringify(assessmentResult.matched_subsidies || []),
-        eligibility_results: JSON.stringify(assessmentResult.eligibility_results),
-        safety_precautions: JSON.stringify(assessmentResult.safety_precautions || []),
         damage_summary: assessmentResult.damage_summary || '',
+        damage_categories: damageCategories,
         urgency: assessmentResult.urgency || '',
         suggested_actions: Array.isArray(assessmentResult.suggested_actions)
-          ? JSON.stringify(assessmentResult.suggested_actions)
-          : (typeof assessmentResult.suggested_actions === 'string' ? assessmentResult.suggested_actions : '[]')
+          ? assessmentResult.suggested_actions
+          : [],
+        recommended_subsidies: assessmentResult.matched_subsidies || [],
+        eligibility_results: assessmentResult.eligibility_results,
+        safety_precautions: assessmentResult.safety_precautions || [],
+        status: 'OPEN',
+        created_at: createdAt,
+        updated_at: createdAt,
+        loss_records: lossRecords,
+        recovery_plans: recoveryPlans
       });
-
-      for (const category of lossCategories) {
-        const normalizedCategory = String(category);
-        const loweredCategory = normalizedCategory.toLowerCase();
-        const lossType = ['structural', 'agricultural', 'livelihood', 'general']
-          .find((type) => loweredCategory.includes(type)) || 'general';
-
-        insertLoss.run({
-          loss_record_id: 'LOSS-' + crypto.randomUUID(),
-          case_id: assessmentId,
-          item_name: normalizedCategory,
-          item_category: normalizedCategory,
-          condition: severityLevel,
-          loss_type: lossType,
-          estimated_loss_php: estimatedCostMax / lossCategories.length,
-          description: damageDescription
-        });
-
-        insertRecoveryPlan.run({
-          plan_id: 'PLAN-' + crypto.randomUUID(),
-          case_id: assessmentId,
-          category: normalizedCategory,
-          estimated_cost_php: estimatedCostMax / lossCategories.length,
-          priority_level: priorityLevel
-        });
-      }
-    });
-    saveAssessment();
+    } catch (error) {
+      console.error('Unable to save recovery case to Firestore:', error);
+      const permissionDenied = isFirestorePermissionDenied(error);
+      return res.status(503).json({
+        success: false,
+        code: 'FIRESTORE_UNAVAILABLE',
+        firebaseCode: error.code || 'unknown',
+        error: permissionDenied
+          ? 'Firestore denied the write. Grant the Render backend service account the Cloud Datastore User role (roles/datastore.user) in the Firebase project IAM settings.'
+          : 'Your case could not be saved to Firebase. Please try again.'
+      });
+    }
 
     res.json({
       success: true,
@@ -333,6 +385,7 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
         incident_date: incidentDate,
         location,
         applicant_name: applicantName,
+        image_available: false,
         ...assessmentResult
       }
     });
@@ -345,6 +398,7 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
       return res.status(422).json({
         success: false,
         code: error.code,
+        diagnosticCode: error.providerCode,
         reason: error.reason,
         error: error.message
       });
@@ -356,29 +410,67 @@ router.post('/', optionalAuthenticatedUser, upload.single('damageImage'), async 
       return res.status(400).json({ success: false, code: error.code, error: error.message });
     }
     console.error('Error conducting assessment:', error);
-    res.status(500).json({ success: false, code: 'SERVER_ERROR', error: 'An unexpected error occurred while processing your damage assessment. Please try again.' });
+    return res.status(500).json({
+      success: false,
+      code: 'ASSESSMENT_PROCESSING_FAILED',
+      stage,
+      diagnosticCode: error.code || error.name || 'unknown',
+      error: `The assessment failed during ${stage.replaceAll('-', ' ')}. Please retry, or use the Manual Checklist if the AI analysis failed.`
+    });
   }
 });
 
-router.get('/', requireAuthenticatedUser, (req, res) => {
+router.get('/:id/image', requireAuthenticatedUser, async (req, res) => {
   try {
+    const record = await getRecoveryCase(req.params.id);
+    if (!record || record.owner_uid !== req.firebaseUid || !record.image_storage_path) {
+      return res.status(404).json({ success: false, error: 'Case image not found.' });
+    }
+    const image = await readPrivateImage(record.image_storage_path);
+    res.set({
+      'Content-Type': record.image_mime_type || image.contentType,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    return res.send(image.buffer);
+  } catch (error) {
+    console.error('Unable to load recovery case image:', error);
+    return res.status(503).json({ success: false, error: 'Unable to load the case image from Firebase.' });
+  }
+});
+
+router.patch('/:id/name', requireAuthenticatedUser, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body.name !== 'string') {
+      return res.status(400).json({ success: false, error: 'Case name must be text.' });
+    }
+    const name = req.body.name.trim();
+    if (name.length > 80) {
+      return res.status(400).json({ success: false, error: 'Case name must be 80 characters or fewer.' });
+    }
+    const record = await getRecoveryCase(req.params.id);
+    if (!record || record.owner_uid !== req.firebaseUid) {
+      return res.status(404).json({ success: false, error: 'Recovery case not found.' });
+    }
+    const updated = { ...record, custom_name: name || null, updated_at: new Date().toISOString() };
+    await saveRecoveryCase(updated);
+    return res.json({ success: true, data: { custom_name: updated.custom_name } });
+  } catch (error) {
+    console.error('Unable to rename Firestore recovery case:', error);
+    return res.status(503).json({ success: false, error: 'Unable to save the case name to Firebase.' });
+  }
+});
+
+router.get('/', requireAuthenticatedUser, async (req, res) => {
+  try {
+    const firestoreCases = await listRecoveryCases(req.firebaseUid);
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
     const offset = (page - 1) * limit;
-
-    const countRow = db.prepare(`
-      SELECT COUNT(*) as total FROM recovery_cases WHERE user_id = ?
-    `).get(req.user.user_id);
-    const total = countRow ? countRow.total : 0;
-
-    const rows = db.prepare(`
-      SELECT * FROM recovery_cases
-      WHERE user_id = ?
-      ORDER BY created_at DESC
-      LIMIT ? OFFSET ?
-    `).all(req.user.user_id, limit, offset);
-
-    const formatted = rows.map(formatRecoveryCase);
+    const rows = firestoreCases;
+    rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    const formatted = rows.slice(offset, offset + limit).map(formatRecoveryCase);
+    const total = rows.length;
     res.json({
       success: true,
       count: formatted.length,
@@ -392,16 +484,14 @@ router.get('/', requireAuthenticatedUser, (req, res) => {
     });
   } catch (error) {
     console.error('Error fetching assessments:', error);
-    res.status(500).json({ success: false, error: 'Database error fetching assessments.' });
+    res.status(503).json({ success: false, error: 'Unable to fetch saved cases from Firebase.' });
   }
 });
 
-router.get('/:id', requireAuthenticatedUser, (req, res) => {
+router.get('/:id', requireAuthenticatedUser, async (req, res) => {
   try {
-    const row = db.prepare(`
-      SELECT * FROM recovery_cases
-      WHERE case_id = ? AND user_id = ?
-    `).get(req.params.id, req.user.user_id);
+    const row = await getRecoveryCase(req.params.id);
+    if (row?.owner_uid !== req.firebaseUid) row = null;
     if (!row) {
       return res.status(404).json({ success: false, error: 'Assessment record not found.' });
     }
@@ -409,7 +499,7 @@ router.get('/:id', requireAuthenticatedUser, (req, res) => {
     res.json({ success: true, data: formatted });
   } catch (error) {
     console.error('Error fetching assessment:', error);
-    res.status(500).json({ success: false, error: 'Database error fetching assessment.' });
+    res.status(503).json({ success: false, error: 'Unable to fetch this case from Firebase.' });
   }
 });
 
@@ -422,42 +512,42 @@ function recoveryDocumentCount(caseId) {
     .get(caseId).total;
 }
 
-function caseDeletionImpact(caseId, userId) {
-  const count = (sql) => db.prepare(sql).get(caseId, userId).total;
+async function caseDeletionImpact(record, ownerUid) {
+  const [aidRecords, applications] = await Promise.all([
+    listUserRecords('aidLedger', ownerUid, { field: 'case_id', value: record.case_id }),
+    listUserRecords('applications', ownerUid, { field: 'case_id', value: record.case_id })
+  ]);
   return {
-    loss_records: db.prepare('SELECT COUNT(*) AS total FROM loss_records WHERE case_id = ?')
-      .get(caseId).total,
-    recovery_plans: db.prepare('SELECT COUNT(*) AS total FROM recovery_plans WHERE case_id = ?')
-      .get(caseId).total,
-    aid_records: count('SELECT COUNT(*) AS total FROM aid_ledger WHERE case_id = ? AND user_id = ?'),
-    linked_applications: count(
-      'SELECT COUNT(*) AS total FROM applications WHERE case_id = ? AND user_id = ?'
-    ),
-    documents: recoveryDocumentCount(caseId)
+    loss_records: Array.isArray(record.loss_records) ? record.loss_records.length : 0,
+    recovery_plans: Array.isArray(record.recovery_plans) ? record.recovery_plans.length : 0,
+    aid_records: aidRecords.length,
+    linked_applications: applications.length,
+    documents: recoveryDocumentCount(record.case_id)
   };
 }
 
 // Preview what deleting a case would remove, so the app can warn before anything is lost.
-router.get('/:id/delete-impact', requireAuthenticatedUser, (req, res) => {
+router.get('/:id/delete-impact', requireAuthenticatedUser, async (req, res) => {
   try {
-    const row = db.prepare('SELECT case_id FROM recovery_cases WHERE case_id = ? AND user_id = ?')
-      .get(req.params.id, req.user.user_id);
+    const record = await getRecoveryCase(req.params.id);
+    const row = record?.owner_uid === req.firebaseUid ? record : null;
     if (!row) {
       return res.status(404).json({ success: false, error: 'Recovery case not found.' });
     }
-    res.json({ success: true, data: caseDeletionImpact(row.case_id, req.user.user_id) });
+    const impact = await caseDeletionImpact(row, req.firebaseUid);
+    res.json({ success: true, data: impact });
   } catch (error) {
     console.error('Error checking case deletion impact:', error);
-    res.status(500).json({ success: false, error: 'Database error checking the recovery case.' });
+    res.status(503).json({ success: false, error: 'Unable to check this case in Firebase.' });
   }
 });
 
 // Permanently delete a recovery case. Loss records, recovery plans and aid ledger entries are
 // removed with it; saved applications are kept and simply become unlinked.
-router.delete('/:id', requireAuthenticatedUser, (req, res) => {
+router.delete('/:id', requireAuthenticatedUser, async (req, res) => {
   try {
-    const row = db.prepare('SELECT case_id FROM recovery_cases WHERE case_id = ? AND user_id = ?')
-      .get(req.params.id, req.user.user_id);
+    let row = await getRecoveryCase(req.params.id);
+    if (row?.owner_uid !== req.firebaseUid) row = null;
     if (!row) {
       return res.status(404).json({ success: false, error: 'Recovery case not found.' });
     }
@@ -469,22 +559,15 @@ router.delete('/:id', requireAuthenticatedUser, (req, res) => {
       });
     }
 
-    const impact = db.transaction(() => {
-      const summary = caseDeletionImpact(row.case_id, req.user.user_id);
-      db.prepare('UPDATE applications SET case_id = NULL WHERE case_id = ? AND user_id = ?')
-        .run(row.case_id, req.user.user_id);
-      db.prepare('DELETE FROM aid_ledger WHERE case_id = ?').run(row.case_id);
-      db.prepare('DELETE FROM loss_records WHERE case_id = ?').run(row.case_id);
-      db.prepare('DELETE FROM recovery_plans WHERE case_id = ?').run(row.case_id);
-      db.prepare('DELETE FROM recovery_cases WHERE case_id = ? AND user_id = ?')
-        .run(row.case_id, req.user.user_id);
-      return summary;
-    })();
+    const impact = await caseDeletionImpact(row, req.firebaseUid);
+    await unlinkCaseUserRecords(row.case_id, req.firebaseUid);
+    await deleteRecoveryCase(row.case_id);
+    if (row.image_storage_path) await deletePrivateImage(row.image_storage_path);
 
     res.json({ success: true, message: 'Recovery case deleted.', data: impact });
   } catch (error) {
     console.error('Error deleting recovery case:', error);
-    res.status(500).json({ success: false, error: 'Database error deleting the recovery case.' });
+    res.status(503).json({ success: false, error: 'Unable to delete the recovery case from Firebase.' });
   }
 });
 

@@ -17,7 +17,12 @@ import {
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
 import { fetchSubsidyCatalog } from '../utils/subsidyApi';
 import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
-import { applyCaseAutofill, createApplicationFormData, getCaseAutofillValues } from '../utils/applicationForm';
+import {
+  applyCaseAutofill,
+  calculateAge,
+  createApplicationFormData,
+  getCaseAutofillValues
+} from '../utils/applicationForm';
 import LocationFields from './LocationFields';
 
 const PROGRAM_REQUIRED_MESSAGE = 'Choose the aid program this application is for.';
@@ -25,10 +30,8 @@ const PROGRAM_REQUIRED_MESSAGE = 'Choose the aid program this application is for
 export default function OfficialApplicationView({
   initialData,
   user,
-  csrfToken,
   onSavedSuccess,
   onBack,
-  backLabel,
 }) {
   const [activeView, setActiveView] = useState('editor'); // 'editor' | 'preview'
   const [previewScale, setPreviewScale] = useState(1);
@@ -38,7 +41,6 @@ export default function OfficialApplicationView({
   const [saveSuccess, setSaveSuccess] = useState('');
   const [saveError, setSaveError] = useState('');
   const [recoveryCases, setRecoveryCases] = useState([]);
-  const [casesLoading, setCasesLoading] = useState(false);
   const [casesError, setCasesError] = useState('');
   const [catalog, setCatalog] = useState([]);
   const [catalogError, setCatalogError] = useState('');
@@ -46,7 +48,6 @@ export default function OfficialApplicationView({
   const previewWrapperRef = useRef(null);
   // Fields the user typed into themselves; case auto-fill never overwrites these.
   const editedFieldsRef = useRef(new Set());
-  const [autofillNotice, setAutofillNotice] = useState(null);
   const isAccountUser = Boolean(user && !user.isGuest);
 
   useEffect(() => {
@@ -108,11 +109,9 @@ export default function OfficialApplicationView({
     if (!isAccountUser) {
       setRecoveryCases([]);
       setCasesError('');
-      setCasesLoading(false);
       return () => { active = false; };
     }
 
-    setCasesLoading(true);
     setCasesError('');
     fetchOwnedRecoveryCases()
       .then((cases) => {
@@ -121,12 +120,27 @@ export default function OfficialApplicationView({
       .catch((error) => {
         if (active) setCasesError(error.message);
       })
-      .finally(() => {
-        if (active) setCasesLoading(false);
-      });
 
     return () => { active = false; };
   }, [isAccountUser, user]);
+
+  useEffect(() => {
+    if (!formData.case_id) return;
+    const recoveryCase = recoveryCases.find(
+      (candidate) => candidate.case_id === formData.case_id
+    );
+    if (!recoveryCase) return;
+
+    setFormData((current) => {
+      if (current.case_id !== formData.case_id) return current;
+      const { next, changed } = applyCaseAutofill(
+        current,
+        getCaseAutofillValues(recoveryCase),
+        editedFieldsRef.current
+      );
+      return changed.length > 0 ? next : current;
+    });
+  }, [formData.case_id, recoveryCases]);
 
   const selectedProgram = getApplicationProgram(formData);
 
@@ -153,47 +167,13 @@ export default function OfficialApplicationView({
     /sure|crop insurance|pcic|agricultural|farm|fish/i.test(program)
   );
 
-  const fillFromCase = (caseId, { force = false } = {}) => {
-    const recoveryCase = recoveryCases.find((candidate) => candidate.case_id === caseId);
-    if (!recoveryCase) {
-      setAutofillNotice(null);
-      return;
-    }
-    const edited = force ? new Set() : editedFieldsRef.current;
-    const { next, changed, previous } = applyCaseAutofill(
-      formData,
-      getCaseAutofillValues(recoveryCase),
-      edited
-    );
-    if (changed.length === 0) {
-      setAutofillNotice({ labels: [], previous: {}, empty: true });
-      return;
-    }
-    setFormData({ ...next, case_id: caseId });
-    setAutofillNotice({ labels: changed.map((entry) => entry.label), previous, empty: false });
-  };
-
-  const undoAutofill = () => {
-    if (!autofillNotice) return;
-    setFormData((prev) => ({ ...prev, ...autofillNotice.previous }));
-    setAutofillNotice(null);
-  };
-
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    if (name === 'case_id') {
-      setFormData((prev) => ({ ...prev, case_id: value || null }));
-      if (value) fillFromCase(value);
-      else setAutofillNotice(null);
-      return;
-    }
     editedFieldsRef.current.add(name);
     setFormData((prev) => ({
       ...prev,
       [name]: type === 'checkbox' ? checked : value,
-      ...(name === 'birth_date' && value
-        ? { applicant_age: Math.max(0, Math.floor((Date.now() - new Date(`${value}T00:00:00`).getTime()) / 31557600000)) }
-        : {}),
+      ...(name === 'birth_date' ? { applicant_age: calculateAge(value) } : {}),
       ...(name === 'civil_status' && value.includes('Single')
         ? { spouse_name: 'N/A', children_count: 'N/A' }
         : {})
@@ -238,12 +218,12 @@ export default function OfficialApplicationView({
     try {
       const application = {
         ...formData,
-        status: formData.status || 'DRAFT',
+        status: '',
         applicant_name: formData.applicant_name || user?.name || 'Guest'
       };
       let savedApplication;
       if (user && !user.isGuest) {
-        savedApplication = await saveAccountApplication(application, csrfToken);
+        savedApplication = await saveAccountApplication(application);
         // A browser-only record becomes an account record, so drop the browser copy.
         if (typeof application.id === 'string' && application.id.startsWith('LOCAL-')) {
           removeBrowserApplication(application.id);
@@ -277,10 +257,6 @@ export default function OfficialApplicationView({
       .filter((title) => typeof title === 'string' && title.trim())
     : [];
 
-  const selectedCaseExists = recoveryCases.some(
-    (recoveryCase) => recoveryCase.case_id === formData.case_id
-  );
-
   return (
     <div>
       <div className="flow-card no-print" style={{ marginBottom: 16 }}>
@@ -300,7 +276,7 @@ export default function OfficialApplicationView({
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onBack}>
-              <ArrowLeft size={14} /> {backLabel || "Back to assessment"}
+              <ArrowLeft size={14} /> {"Back"}
             </button>
             <div className="segmented application-view-toggle">
               <button
@@ -367,7 +343,7 @@ export default function OfficialApplicationView({
                   <option value={selectedProgram}>{selectedProgram}</option>
                 )}
                 {screenedProgramTitles.length > 0 && (
-                  <optgroup label="Screened for the linked case">
+                  <optgroup label="Recommended for this case">
                     {screenedProgramTitles.map((title) => (
                       <option key={`screened-${title}`} value={title}>{title}</option>
                     ))}
@@ -382,74 +358,12 @@ export default function OfficialApplicationView({
                 </optgroup>
               </select>
               {catalogError && <p role="alert" className="field-help">{catalogError}</p>}
+              {casesError && <p role="alert" className="field-help">{casesError}</p>}
             </div>
           </section>
 
           <section className="app-section">
-            <h3 className="app-section-title"><span>2</span>{"Link to a case (optional)"}</h3>
-            <div className="form-group">
-            <label className="form-label" htmlFor="application-recovery-case">
-              {"Recovery case"}
-            </label>
-            <select
-              id="application-recovery-case"
-              name="case_id"
-              value={formData.case_id || ''}
-              onChange={handleChange}
-              className="form-select"
-            >
-              <option value="">{"No linked recovery case"}</option>
-              {formData.case_id && !selectedCaseExists && (
-                <option value={formData.case_id}>
-                  {initialData?.caseLabel || `${"Existing case"}: ${formData.case_id}`}
-                </option>
-              )}
-              {recoveryCases
-                .filter((recoveryCase) => recoveryCase.case_id)
-                .map((recoveryCase) => (
-                  <option key={recoveryCase.case_id} value={recoveryCase.case_id}>
-                    {[
-                      recoveryCase.disaster_type,
-                      [recoveryCase.barangay, recoveryCase.city_municipality, recoveryCase.province]
-                        .filter(Boolean)
-                        .join(', '),
-                      recoveryCase.incident_date
-                    ].filter(Boolean).join(' — ')}
-                  </option>
-                ))}
-            </select>
-            {autofillNotice && (
-              <div role="status" className="autofill-notice">
-                {autofillNotice.empty ? (
-                  <span>{"Nothing new to fill in from this case. Your form already matches it or you edited those fields."}</span>
-                ) : (
-                  <span>
-                    <strong>{"Filled from this case"}</strong>: {autofillNotice.labels.join(', ')}.
-                  </span>
-                )}
-                <span className="autofill-actions">
-                  {!autofillNotice.empty && (
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={undoAutofill}>{"Undo"}</button>
-                  )}
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => fillFromCase(formData.case_id, { force: true })}>
-                    {"Replace all with case details"}
-                  </button>
-                </span>
-              </div>
-            )}
-            {formData.case_id && selectedCaseExists && !autofillNotice && (
-              <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 8 }} onClick={() => fillFromCase(formData.case_id)}>
-                {"Fill form from this case"}
-              </button>
-            )}
-            {casesLoading && <p className="field-help">{"Loading your recovery cases…"}</p>}
-            {casesError && <p role="alert" className="field-help">{casesError}</p>}
-            {!isAccountUser && <p className="field-help">{"Sign in to choose from your saved recovery cases. You may continue without linking a case."}</p>}
-          </div>
-          </section>
-
-          <section className="app-section">
-            <h3 className="app-section-title"><span>3</span>{"Applicant"}</h3>
+            <h3 className="app-section-title"><span>2</span>{"Applicant"}</h3>
             <div className="app-grid">
 <div className="form-group">
               <label className="form-label">{"Applicant Full Name"} *</label>
@@ -515,7 +429,7 @@ export default function OfficialApplicationView({
           </section>
 
           <section className="app-section">
-            <h3 className="app-section-title"><span>4</span>{"Identification"}</h3>
+            <h3 className="app-section-title"><span>3</span>{"Identification"}</h3>
             <div className="app-grid">
 <div className="form-group">
               <label className="form-label">{"Valid ID Type"}</label>
@@ -548,7 +462,7 @@ export default function OfficialApplicationView({
           </section>
 
           <section className="app-section">
-            <h3 className="app-section-title"><span>5</span>{"Home address"}</h3>
+            <h3 className="app-section-title"><span>4</span>{"Home address"}</h3>
             <LocationFields
               values={{
                 province: formData.province,
@@ -572,7 +486,7 @@ export default function OfficialApplicationView({
           </section>
 
           <section className="app-section">
-            <h3 className="app-section-title"><span>6</span>{"Household"}</h3>
+            <h3 className="app-section-title"><span>5</span>{"Household"}</h3>
             <div className="app-grid">
 <div className="form-group">
               <label className="form-label">Household members *</label>
@@ -618,7 +532,7 @@ export default function OfficialApplicationView({
           </section>
 
           <section className="app-section">
-            <h3 className="app-section-title"><span>7</span>{"Disaster and damage"}</h3>
+            <h3 className="app-section-title"><span>6</span>{"Disaster and damage"}</h3>
             <div className="app-grid">
 <div className="form-group">
               <label className="form-label">{"Disaster Event"}</label>
@@ -687,7 +601,7 @@ export default function OfficialApplicationView({
 
           {hasAgriculturalProgram && (
             <section className="app-section">
-              <h3 className="app-section-title"><span>8</span>{"Farm / fishery details"}</h3>
+              <h3 className="app-section-title"><span>7</span>{"Farm / fishery details"}</h3>
               <p className="field-help">{"Only for farmers or fisherfolk applying to an agricultural or crop-insurance program."}</p>
               <div className="app-grid">
                 <div className="form-group">
@@ -802,14 +716,14 @@ export default function OfficialApplicationView({
                   Not affiliated with any government agency
                 </div>
                 <div className="official-form-title">
-                  FAMILY CALAMITY ASSISTANCE APPLICATION
+                  {selectedProgram
+                    ? selectedProgram.toUpperCase()
+                    : 'AID PROGRAM APPLICATION'}
                 </div>
 
                 <div className="official-meta-bar">
                   <span>{"REFERENCE NO."}: <strong>{formData.reference_number || "TO BE SAVED"}</strong></span>
                   <span>{"DATE"}: <strong>{new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</strong></span>
-                  <span>{"STATUS"}: <strong>{formData.status}</strong></span>
-                  <span>{"Recovery case"}: <strong>{formData.case_id || "No linked recovery case"}</strong></span>
                 </div>
               </div>
 

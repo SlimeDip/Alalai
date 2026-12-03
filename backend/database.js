@@ -124,6 +124,7 @@ export function initDatabase() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users(
       user_id TEXT PRIMARY KEY,
+      firebase_uid TEXT,
       full_name TEXT NOT NULL,
       first_name TEXT,
       middle_name TEXT,
@@ -277,7 +278,7 @@ export function initDatabase() {
       land_tenure TEXT,
       pcic_policy_number TEXT,
       sworn_attestation INTEGER DEFAULT 1,
-      status TEXT DEFAULT 'DRAFT', -- DRAFT, SUBMITTED, UNDER_REVIEW, APPROVED
+      status TEXT DEFAULT '', -- Optional application workflow status
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
@@ -318,6 +319,7 @@ export function initDatabase() {
 
   const userColumns = tableColumns('users');
   const userProfileColumns = [
+    ['firebase_uid', 'TEXT'],
     ['first_name', 'TEXT'],
     ['middle_name', 'TEXT'],
     ['last_name', 'TEXT'],
@@ -396,6 +398,7 @@ export function initDatabase() {
     db.exec('ALTER TABLE applications ADD COLUMN user_id TEXT REFERENCES users(user_id) ON DELETE SET NULL');
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_recovery_cases_user_id ON recovery_cases(user_id)');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid ON users(firebase_uid)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_applications_user_id ON applications(user_id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_id ON auth_sessions(user_id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_loss_records_case_id ON loss_records(case_id)');

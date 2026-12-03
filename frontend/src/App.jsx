@@ -1,4 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import {
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  linkWithCredential,
+  linkWithPopup,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInAnonymously,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile
+} from 'firebase/auth';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import LandingPage from './components/LandingPage';
@@ -15,102 +30,290 @@ import {
   createCaseApplicationContext,
   createCaseProgramApplicationContext
 } from './utils/recoveryCaseWorkspace';
+import { auth, firebaseConfigured } from './firebase';
+import { apiFetch } from './utils/apiFetch';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('landing');
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('alalai_user');
-      return saved ? JSON.parse(saved) : { isGuest: true, name: 'Guest' };
-    } catch {
-      return { isGuest: true, name: 'Guest' };
-    }
-  });
-  const [csrfToken, setCsrfToken] = useState('');
+  const [user, setUser] = useState({ isGuest: true, name: 'Guest' });
   const [authModalMode, setAuthModalMode] = useState('signin');
+  const profileLoadRequest = useRef(0);
+  const verificationSentFor = useRef('');
+  const anonymousTransferToken = useRef('');
+  const anonymousSignIn = useRef(null);
+
+  useEffect(() => {
+    const updateOnlineState = () => setIsOnline(navigator.onLine);
+    window.addEventListener('online', updateOnlineState);
+    window.addEventListener('offline', updateOnlineState);
+    return () => {
+      window.removeEventListener('online', updateOnlineState);
+      window.removeEventListener('offline', updateOnlineState);
+    };
+  }, []);
 
   const [selectedApplicationData, setSelectedApplicationData] = useState(null);
   const [applicationFormVersion, setApplicationFormVersion] = useState(0);
   const [workflowCaseId, setWorkflowCaseId] = useState('');
 
   useEffect(() => {
-    fetch('/api/auth/me', { credentials: 'include' })
-      .then(async (response) => {
-        if (!response.ok) return null;
-        return response.json().catch(() => null);
-      })
-      .then((result) => {
-        if (result?.success) {
-          setUser(result.data);
-          setCsrfToken(result.csrfToken || '');
-          localStorage.setItem('alalai_user', JSON.stringify(result.data));
-        } else {
-          // Session expired or missing: drop the cached account so we never
-          // act as signed-in without a valid session + CSRF token.
-          setCsrfToken('');
-          setUser({ isGuest: true, name: 'Guest' });
-          try { localStorage.removeItem('alalai_user'); } catch {}
+    try {
+      localStorage.removeItem('alalai_user');
+    } catch {}
+    if (!auth) return undefined;
+    return onAuthStateChanged(auth, async (firebaseUser) => {
+      const requestId = ++profileLoadRequest.current;
+      if (!firebaseUser) {
+        setUser({ isGuest: true, name: 'Guest' });
+        if (!anonymousSignIn.current) {
+          anonymousSignIn.current = signInAnonymously(auth)
+            .catch((error) => {
+              console.error('Unable to start an anonymous Firebase session:', error);
+            })
+            .finally(() => {
+              anonymousSignIn.current = null;
+            });
         }
-      })
-      .catch(() => {});
+        return;
+      }
+      if (firebaseUser.isAnonymous) {
+        setUser({ id: firebaseUser.uid, isGuest: true, name: 'Guest', email: '' });
+        return;
+      }
+      try {
+        const response = await apiFetch('/api/auth/me');
+        const result = await response.json().catch(() => ({}));
+        if (requestId !== profileLoadRequest.current) return;
+        if (!response.ok || !result.success) {
+          if (response.status === 403 || response.status === 409) {
+            await signOut(auth);
+            return;
+          }
+          throw new Error(result.error || 'Unable to load your account.');
+        }
+        if (requestId === profileLoadRequest.current) setUser(result.data);
+      } catch (error) {
+        console.error('Unable to load the signed-in profile:', error);
+        if (requestId === profileLoadRequest.current) {
+          setUser({
+            id: firebaseUser.uid,
+            name: firebaseUser.displayName || firebaseUser.email || 'Account',
+            email: firebaseUser.email || '',
+            isGuest: false
+          });
+        }
+      }
+    });
   }, []);
 
   // Move guest/browser-only applications into the account as soon as someone is signed in.
   useEffect(() => {
-    if (user && !user.isGuest && csrfToken) {
-      migrateBrowserApplications(csrfToken).catch(() => {});
+    if (user && !user.isGuest) {
+      migrateBrowserApplications().catch(() => {});
     }
-  }, [user, csrfToken]);
+  }, [user]);
 
-  const handleAuth = async (mode, credentials) => {
-    const response = await fetch(`/api/auth/${mode === 'signup' ? 'register' : 'login'}`, {
+  const transferAnonymousCases = async (idToken) => {
+    if (!idToken) return;
+    const response = await apiFetch('/api/assessments/transfer-anonymous', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(credentials)
+      body: JSON.stringify({ anonymousIdToken: idToken })
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) throw new Error(result.error || 'Unable to authenticate.');
-    setUser(result.data);
-    setCsrfToken(result.csrfToken || '');
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || 'Unable to transfer cases from the guest session.');
+    }
+    anonymousTransferToken.current = '';
+  };
+
+  const handleAuth = async (mode, credentials) => {
+    if (!firebaseConfigured) {
+      throw new Error('Firebase is not configured. Add the VITE_FIREBASE_* settings and restart the app.');
+    }
+
+    const email = credentials.email.trim();
+    const existingSignup = mode === 'signup'
+      && auth.currentUser?.email?.toLowerCase() === email.toLowerCase();
     try {
-      localStorage.setItem('alalai_user', JSON.stringify(result.data));
-    } catch {}
+      if (!auth.currentUser && anonymousSignIn.current) await anonymousSignIn.current;
+      if (mode === 'signin' && auth.currentUser?.isAnonymous) {
+        anonymousTransferToken.current = await auth.currentUser.getIdToken();
+      }
+      if (mode === 'signup') {
+        let firebaseUser = auth.currentUser;
+        if (!existingSignup) {
+          const result = firebaseUser?.isAnonymous
+            ? await linkWithCredential(
+              firebaseUser,
+              EmailAuthProvider.credential(email, credentials.password)
+            )
+            : await createUserWithEmailAndPassword(auth, email, credentials.password);
+          firebaseUser = result.user;
+          const displayName = [credentials.firstName, credentials.middleName, credentials.lastName]
+            .filter(Boolean).join(' ');
+          await updateProfile(firebaseUser, { displayName });
+        }
+        if (!firebaseUser.emailVerified && verificationSentFor.current !== firebaseUser.uid) {
+          await sendEmailVerification(firebaseUser);
+          verificationSentFor.current = firebaseUser.uid;
+        }
+      } else {
+        await signInWithEmailAndPassword(auth, email, credentials.password);
+        if (anonymousTransferToken.current) {
+          await transferAnonymousCases(anonymousTransferToken.current);
+        }
+      }
+    } catch (error) {
+      const messages = {
+        'auth/credential-already-in-use': 'An account already exists for this email. Sign in instead.',
+        'auth/email-already-in-use': 'An account already exists for this email. Sign in instead.',
+        'auth/invalid-credential': 'Email or password is incorrect.',
+        'auth/invalid-email': 'Enter a valid email address.',
+        'auth/operation-not-allowed': 'Email/password sign-in is disabled in Firebase Authentication settings.',
+        'auth/network-request-failed': 'Could not reach Firebase. Check your internet connection and try again.',
+        'auth/too-many-requests': 'Too many attempts. Please wait a while and try again.',
+        'auth/user-disabled': 'This Firebase account has been disabled.',
+        'auth/weak-password': 'Firebase rejected that password. Choose a stronger password.'
+      };
+      throw new Error(messages[error.code] || error.message || 'Unable to authenticate with Firebase.');
+    }
+    profileLoadRequest.current += 1;
+
+    if (mode === 'signup') {
+      const response = await apiFetch('/api/auth/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          firstName: credentials.firstName,
+          middleName: credentials.middleName,
+          lastName: credentials.lastName,
+          mobile: credentials.mobile,
+          province: credentials.province,
+          cityMunicipality: credentials.cityMunicipality,
+          barangay: credentials.barangay,
+          purokStreet: credentials.purokStreet,
+          householdSize: credentials.householdSize,
+          civilStatus: credentials.civilStatus,
+          sex: credentials.sex,
+          birthDate: credentials.birthDate,
+          occupation: credentials.occupation,
+          beneficiaryCategory: credentials.beneficiaryCategory,
+          validIdType: credentials.validIdType,
+          idNumber: credentials.idNumber,
+          spouseName: credentials.spouseName,
+          childrenCount: credentials.childrenCount
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) {
+        if (response.status === 403 || response.status === 409) await signOut(auth);
+        throw new Error(result.error || 'Your Firebase account was created, but the profile could not be saved.');
+      }
+      setUser(result.data);
+    } else {
+      const response = await apiFetch('/api/auth/me');
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) {
+        if (response.status === 403 || response.status === 409) await signOut(auth);
+        throw new Error(result.error || 'Unable to load your account.');
+      }
+      setUser(result.data);
+    }
+  };
+
+  const handlePasswordReset = async (email) => {
+    if (!firebaseConfigured) {
+      throw new Error('Firebase is not configured. Add the VITE_FIREBASE_* settings and restart the app.');
+    }
+
+    try {
+      await sendPasswordResetEmail(auth, email);
+    } catch (error) {
+      if (error.code === 'auth/user-not-found' || error.code === 'auth/user-disabled') return;
+
+      const messages = {
+        'auth/invalid-email': 'Enter a valid email address.',
+        'auth/operation-not-allowed': 'Password reset is disabled in Firebase Authentication settings.',
+        'auth/network-request-failed': 'Could not reach Firebase. Check your internet connection and try again.',
+        'auth/too-many-requests': 'Too many attempts. Please wait a while and try again.'
+      };
+      throw new Error(messages[error.code] || error.message || 'Unable to send a password reset email.');
+    }
+  };
+
+  const handleGoogleAuth = async () => {
+    if (!firebaseConfigured) {
+      throw new Error('Firebase is not configured. Add the VITE_FIREBASE_* settings and restart the app.');
+    }
+
+    const provider = new GoogleAuthProvider();
+    try {
+      if (!auth.currentUser && anonymousSignIn.current) await anonymousSignIn.current;
+      const currentUser = auth.currentUser;
+      if (currentUser?.isAnonymous) {
+        anonymousTransferToken.current = await currentUser.getIdToken();
+      }
+      if (currentUser?.isAnonymous) {
+        try {
+          await linkWithPopup(currentUser, provider);
+          anonymousTransferToken.current = '';
+        } catch (error) {
+          if (error.code !== 'auth/credential-already-in-use') throw error;
+          await signInWithPopup(auth, provider);
+          await transferAnonymousCases(anonymousTransferToken.current);
+        }
+      } else {
+        await signInWithPopup(auth, provider);
+      }
+
+      if (anonymousTransferToken.current) {
+        await transferAnonymousCases(anonymousTransferToken.current);
+      }
+
+      const response = await apiFetch('/api/auth/me');
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) {
+        if (response.status === 403 || response.status === 409) await signOut(auth);
+        throw new Error(result.error || 'Unable to load your Google account.');
+      }
+      profileLoadRequest.current += 1;
+      setUser(result.data);
+    } catch (error) {
+      const messages = {
+        'auth/account-exists-with-different-credential': 'An account already exists for this email. Sign in with its original method.',
+        'auth/unauthorized-domain': 'This app domain is not authorized in Firebase Authentication settings.',
+        'auth/operation-not-allowed': 'Google sign-in is disabled in Firebase Authentication settings.',
+        'auth/popup-blocked': 'Your browser blocked the Google sign-in window. Allow pop-ups and try again.',
+        'auth/popup-closed-by-user': 'Google sign-in was cancelled.',
+        'auth/cancelled-popup-request': 'Another Google sign-in window is already open.',
+        'auth/network-request-failed': 'Could not reach Firebase. Check your internet connection and try again.'
+      };
+      throw new Error(messages[error.code] || error.message || 'Unable to sign in with Google.');
+    }
   };
 
   const handleProfileUpdate = async (profile) => {
-    const response = await fetch('/api/auth/me', {
+    const response = await apiFetch('/api/auth/me', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
-      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(profile)
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) throw new Error(result.error || 'Unable to update profile.');
     setUser(result.data);
-    localStorage.setItem('alalai_user', JSON.stringify(result.data));
   };
 
   const handleLogout = async () => {
-    try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { 'X-CSRF-Token': csrfToken },
-        credentials: 'include'
-      });
-    } finally {
-      setCsrfToken('');
-      const guestUser = { isGuest: true, name: 'Guest' };
-      setUser(guestUser);
-      try {
-        localStorage.removeItem('alalai_user');
-      } catch {}
-    }
+    await signOut(auth);
+    setUser({ isGuest: true, name: 'Guest' });
   };
 
-  const handleContinueAsGuest = () => {
+  const handleContinueAsGuest = async () => {
+    if (auth?.currentUser && !auth.currentUser.isAnonymous) await signOut(auth);
     const guestUser = { isGuest: true, name: 'Guest' };
     setUser(guestUser);
     setAuthModalOpen(false);
@@ -158,23 +361,27 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handlePrepareApplicationFromCase = (recoveryCase) => {
-    setSelectedApplicationData(createCaseApplicationContext(recoveryCase));
+  const handlePrepareApplicationFromCase = (recoveryCase, relatedApplications) => {
+    setSelectedApplicationData(
+      createCaseApplicationContext(recoveryCase, relatedApplications)
+    );
     setApplicationFormVersion((version) => version + 1);
     setActiveTab('application');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleApplyToProgramFromCase = (recoveryCase, program) => {
-    setSelectedApplicationData(createCaseProgramApplicationContext(recoveryCase, program));
+  const handleApplyToProgramFromCase = (recoveryCase, program, relatedApplications) => {
+    setSelectedApplicationData(
+      createCaseProgramApplicationContext(recoveryCase, program, relatedApplications)
+    );
     setApplicationFormVersion((version) => version + 1);
     setActiveTab('application');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDashboardPrepareApplication = (recoveryCase) => {
+  const handleDashboardPrepareApplication = (recoveryCase, relatedApplications) => {
     setSelectedApplicationData({
-      ...createCaseApplicationContext(recoveryCase),
+      ...createCaseApplicationContext(recoveryCase, relatedApplications),
       returnTab: 'dashboard'
     });
     setApplicationFormVersion((version) => version + 1);
@@ -213,6 +420,11 @@ export default function App() {
   return (
     <div className="app-outer-frame">
       <div className="app-main-canvas">
+        {!isOnline && (
+          <div className="offline-notice" role="status">
+            Offline: cached aid programs and applications saved in this browser are available. Account sync and live services need internet.
+          </div>
+        )}
         <Header
           activeTab={activeTab}
           onNavigate={(tab) => {
@@ -244,7 +456,6 @@ export default function App() {
           <div style={{ display: activeTab === 'assessment' ? 'block' : 'none' }}>
             <DamageAssessmentForm
               user={user}
-              csrfToken={csrfToken}
               onSelectSubsidyForApplication={handleSelectSubsidyForApplication}
               onViewReliefOptions={() => setActiveTab('subsidies')}
             />
@@ -261,17 +472,7 @@ export default function App() {
               key={applicationFormVersion}
               initialData={selectedApplicationData}
               user={user}
-              csrfToken={csrfToken}
               onBack={() => setActiveTab(selectedApplicationData?.returnTab || 'subsidies')}
-              backLabel={
-                selectedApplicationData?.returnTab === 'assessment'
-                  ? "Back to assessment"
-                  : selectedApplicationData?.returnTab === 'cases'
-                  ? "Back to recovery cases"
-                  : selectedApplicationData?.returnTab === 'saved'
-                  ? ("Back to saved applications" || 'Back to Saved Applications')
-                  : "Back to aid options"
-              }
               onSavedSuccess={() => {}}
             />
           </div>
@@ -280,7 +481,6 @@ export default function App() {
             <SavedApplicationsList
               onSelectApplication={handleSelectSavedApplication}
               user={user}
-              csrfToken={csrfToken}
             />
           )}
 
@@ -288,7 +488,6 @@ export default function App() {
             <RecoveryCaseWorkspace
               key={user?.id || user?.user_id || 'guest'}
               user={user}
-              csrfToken={csrfToken}
               initialCaseId={workflowCaseId}
               onOpenLogin={() => { setAuthModalMode('signin'); setAuthModalOpen(true); }}
               onStartAssessment={() => setActiveTab('assessment')}
@@ -302,7 +501,6 @@ export default function App() {
           {activeTab === 'aid' && (
             <AidLedger
               user={user}
-              csrfToken={csrfToken}
               initialCaseId={workflowCaseId}
               onOpenLogin={() => { setAuthModalMode('signin'); setAuthModalOpen(true); }}
             />
@@ -317,10 +515,11 @@ export default function App() {
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onAuth={handleAuth}
+        onGoogleAuth={handleGoogleAuth}
+        onPasswordReset={handlePasswordReset}
         onProfileUpdate={handleProfileUpdate}
         onContinueAsGuest={handleContinueAsGuest}
         user={user}
-        csrfToken={csrfToken}
         initialMode={authModalMode}
       />
     </div>

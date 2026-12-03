@@ -143,7 +143,7 @@ function ProgramDetailsDialog({ program, view, onClose, onChoose }) {
   );
 }
 
-export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyForApplication, onViewReliefOptions }) {
+export default function DamageAssessmentForm({ user, onSelectSubsidyForApplication, onViewReliefOptions }) {
   const [currentStep, setCurrentStep] = useState(1);
   const [detailsProgram, setDetailsProgram] = useState(null);
   const [detailsView, setDetailsView] = useState('match');
@@ -277,7 +277,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
         ...assessmentPayload,
         incidentDate: formData.incidentDate,
         damageImage: isManual ? null : damageImage
-      }, csrfToken);
+      });
       setResult(assessment);
       goStep(3);
     } catch (err) {
@@ -287,13 +287,20 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
       } else if (err.code === 'IRRELEVANT_IMAGE' || err.isRelevanceError) {
         setErrorMsg("The uploaded image does not appear to show disaster-related damage. Please upload a clear photo of the affected property or area.");
       } else if (err.code === 'AI_UNAVAILABLE') {
-        setErrorMsg("The AI damage analysis service is temporarily unavailable. Please try again in a few moments, or use the Manual Checklist method instead.");
+        const diagnostic = err.diagnosticCode ? ` (provider code: ${err.diagnosticCode})` : '';
+        setErrorMsg(`The AI damage analysis service is temporarily unavailable. Please try again in a few moments, or use the Manual Checklist method instead.${diagnostic}`);
       } else if (err.code === 'INVALID_MANUAL_ASSESSMENT') {
         setErrorMsg(err.message);
       } else if (err.code === 'MISSING_ANALYSIS_INPUT') {
         setErrorMsg("Please provide a damage description, a damage photo, or both before running the analysis.");
       } else {
-        setErrorMsg("An unexpected error occurred while analyzing your submission. Please check your internet connection and try again.");
+        const diagnostics = [
+          err.stage && `stage: ${err.stage}`,
+          err.firebaseCode && `Firebase: ${err.firebaseCode}`,
+          err.diagnosticCode && `code: ${err.diagnosticCode}`
+        ].filter(Boolean);
+        const diagnostic = diagnostics.length ? ` (${diagnostics.join(', ')})` : '';
+        setErrorMsg(`${err.message || 'The assessment could not be completed.'}${diagnostic}`);
       }
     } finally {
       setLoading(false);
@@ -486,7 +493,7 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
                   </div>
                   <div className="form-group">
                     <label className="form-label">{"Add a damage photo · optional"}</label>
-                    <p className="field-help">{"JPG, PNG or WebP, up to 8 MB. The photo must match the selected disaster."}</p>
+                    <p className="field-help">{"JPG, PNG or WebP, up to 8 MB. The photo is sent for this analysis only and is not saved with your case or draft."}</p>
                     {!damageImage ? (
                       <label className="upload-drop">
                         <ImagePlus size={24} aria-hidden />

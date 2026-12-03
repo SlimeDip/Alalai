@@ -11,6 +11,47 @@ function isWithin(root, candidate) {
 
 export async function load(url, context, nextLoad) {
   const backendDirectory = process.env.ALALAI_E2E_BACKEND_DIR;
+  const isIsolatedTest = process.env.NODE_ENV === 'test'
+    && process.env.ALALAI_TEST_ASSESSMENT_MOCK === '1'
+    && process.env.ALALAI_E2E_TEST_ROOT
+    && process.env.DISASTER_RELIEF_DB_PATH
+    && process.env.PRIVATE_DOCUMENTS_DIR
+    && isWithin(path.resolve(process.env.ALALAI_E2E_TEST_ROOT), process.env.DISASTER_RELIEF_DB_PATH)
+    && isWithin(path.resolve(process.env.ALALAI_E2E_TEST_ROOT), process.env.PRIVATE_DOCUMENTS_DIR);
+  if (isIsolatedTest && url.endsWith('/firebase-admin/lib/esm/app/index.js')) {
+    return {
+      format: 'module',
+      shortCircuit: true,
+      source: `
+        export const applicationDefault = () => ({});
+        export const cert = (serviceAccount) => serviceAccount;
+        export const getApps = () => [];
+        export const initializeApp = (options, name) => ({ options, name });
+      `
+    };
+  }
+  if (isIsolatedTest && url.endsWith('/firebase-admin/lib/esm/auth/index.js')) {
+    return {
+      format: 'module',
+      shortCircuit: true,
+      source: `
+        export function getAuth() {
+          return {
+            async verifyIdToken(token) {
+              if (!token.startsWith('test:')) {
+                throw Object.assign(new Error('Invalid test token.'), { code: 'auth/invalid-id-token' });
+              }
+              try {
+                return JSON.parse(decodeURIComponent(token.slice(5)));
+              } catch {
+                throw Object.assign(new Error('Invalid test token.'), { code: 'auth/invalid-id-token' });
+              }
+            }
+          };
+        }
+      `
+    };
+  }
   const targetUrl = backendDirectory
     ? pathToFileURL(path.join(backendDirectory, 'services', 'aiService.js')).href
     : '';
@@ -44,11 +85,13 @@ export async function load(url, context, nextLoad) {
         return false;
       }
 
-      export async function analyzeDisasterDamage({ disasterType }) {
+      export async function analyzeDisasterDamage({ disasterType, image }) {
         const analysis = {
           severity_level: 'Moderate',
           severity_score: 60,
-          damage_summary: 'Synthetic test-only assessment: moderate typhoon roof damage.',
+          damage_summary: image
+            ? 'Synthetic test-only assessment: temporary image received.'
+            : 'Synthetic test-only assessment: moderate typhoon roof damage.',
           damage_categories: ['structural_roofing'],
           estimated_cost_min: 6000,
           estimated_cost_max: 12000,

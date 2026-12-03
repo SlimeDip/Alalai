@@ -25,8 +25,7 @@ import {
 
 export default function SavedApplicationsList({
   onSelectApplication,
-  user,
-  csrfToken
+  user
 }) {
   const [accountApplications, setAccountApplications] = useState([]);
   const [browserApplications, setBrowserApplications] = useState(() => readSavedApplications());
@@ -51,7 +50,7 @@ export default function SavedApplicationsList({
     setError('');
     try {
       // Browser-only records move into the account automatically.
-      const moved = await migrateBrowserApplications(csrfToken);
+      const moved = await migrateBrowserApplications();
       setBrowserApplications(readSavedApplications());
       if (moved.migrated > 0) {
         setNotice(`${moved.migrated} browser-only ${moved.migrated === 1 ? 'record was' : 'records were'} moved to your account.`);
@@ -62,7 +61,7 @@ export default function SavedApplicationsList({
     } finally {
       setLoading(false);
     }
-  }, [isAccountUser, csrfToken]);
+  }, [isAccountUser]);
 
   useEffect(() => {
     refresh();
@@ -73,7 +72,7 @@ export default function SavedApplicationsList({
     setError('');
     try {
       if (accountBacked) {
-        await deleteAccountApplication(item.id, csrfToken);
+        await deleteAccountApplication(item.id);
         setAccountApplications((previous) => previous.filter((application) => application.id !== item.id));
       } else {
         const next = readSavedApplications().filter((application) => application.id !== item.id);
@@ -104,7 +103,7 @@ export default function SavedApplicationsList({
     setError('');
     try {
       if (accountBacked) {
-        const updated = await renameAccountApplication(item.id, draftName, csrfToken);
+        const updated = await renameAccountApplication(item.id, draftName);
         setAccountApplications((previous) => previous.map((application) => (
           application.id === item.id
             ? { ...application, application_name: updated.application_name }
@@ -149,6 +148,9 @@ export default function SavedApplicationsList({
           const key = rowKey(item, accountBacked);
           const renaming = renamingKey === key;
           const program = getApplicationProgram(item);
+          const applicationTitle = getApplicationTitle(item);
+          const titleAlreadyNamesProgram = program
+            && applicationTitle === `${program} application`;
           return (
             <div key={item.id} className={`record-row sev-${normalizeRecoverySeverity(item.damage_level)}`}>
               <div>
@@ -186,12 +188,12 @@ export default function SavedApplicationsList({
                   </form>
                 ) : (
                   <div className="record-title-row">
-                    <strong className="record-title">{getApplicationTitle(item)}</strong>
+                    <strong className="record-title">{applicationTitle}</strong>
                     <button
                       type="button"
                       className="record-rename-btn"
                       onClick={() => startRename(item, accountBacked)}
-                      aria-label={`Rename ${getApplicationTitle(item)}`}
+                      aria-label={`Rename ${applicationTitle}`}
                       title="Rename"
                     >
                       <Pencil size={14} />
@@ -204,14 +206,16 @@ export default function SavedApplicationsList({
                     {item.incident_date}
                   </span>
                 </div>
-                <p className="record-program">
-                  <HandCoins size={13} aria-hidden />
-                  <span>
-                    {program
-                      ? <>For program: <strong>{program}</strong></>
-                      : <span className="record-program-missing">No aid program chosen — open to choose one</span>}
-                  </span>
-                </p>
+                {!titleAlreadyNamesProgram && (
+                  <p className="record-program">
+                    <HandCoins size={13} aria-hidden />
+                    <span>
+                      {program
+                        ? <>For program: <strong>{program}</strong></>
+                        : <span className="record-program-missing">No aid program chosen — open to choose one</span>}
+                    </span>
+                  </p>
+                )}
                 <h4 className="record-applicant">
                   {item.applicant_name}
                 </h4>
@@ -233,7 +237,7 @@ export default function SavedApplicationsList({
                   className="btn btn-secondary btn-sm"
                   onClick={() => handleDelete(item, accountBacked)}
                   title={"Delete"}
-                  aria-label={`Delete ${getApplicationTitle(item)}`}
+                  aria-label={`Delete ${applicationTitle}`}
                 >
                   <Trash2 size={14} color="var(--rose-700)" />
                 </button>

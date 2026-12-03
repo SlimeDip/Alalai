@@ -6,7 +6,7 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
 
   const faqs = [
     { q: "Is this an official government website?", a: "No. Alalai is an independent, free tool. It is not run by any government agency, and it does not approve or send applications for you. It helps you assess your damage and prepare an application you can bring to your barangay." },
-    { q: "Do I need an account?", a: "Not to try it. But if you sign in, your cases, applications and received aid are saved to your account and you can open them from any device. Without an account, your records stay in that browser only." },
+    { q: "Do I need an account?", a: "No. Guest cases are tied to your current guest session, and saved applications stay in this browser. Sign in to keep cases and applications with your account and access them across devices." },
     { q: "How does the damage assessment work?", a: "Choose the disaster, then either describe the damage in your own words (with an optional photo) or tick a checklist. You get a severity level, a repair cost estimate and a list of programs that may fit. The estimate is a guide, not an official figure." },
     { q: "Does the app decide if I get aid?", a: "No. It only shows programs that may match your situation. Each agency decides who qualifies, so check the requirements on each program and confirm with the agency or your barangay." },
     { q: "What do I need to bring to apply?", a: "Usually a valid ID, your printed application form, photos of the damage and a barangay certificate. Each program lists its own requirements, so open the program to see exactly what is needed." },

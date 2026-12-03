@@ -2,6 +2,7 @@ import { stripPlanningEstimate } from '../utils/textClean';
 import { useEffect, useState } from 'react';
 import { Layers, ArrowRight, Search, SlidersHorizontal, X, ExternalLink, CheckCircle2, ListChecks } from 'lucide-react';
 import { getCatalogProgramPresentation, getVisiblePrograms } from '../utils/subsidyPresentation';
+import { fetchSubsidyCatalog } from '../utils/subsidyApi';
 
 const INITIAL_PROGRAM_LIMIT = 6;
 
@@ -22,12 +23,7 @@ export default function SubsidyCatalog({ onSelectSubsidyForApplication}) {
   useEffect(() => {
     const loadSubsidies = async () => {
       try {
-        const response = await fetch('/api/subsidies');
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || !payload.success || !Array.isArray(payload.subsidies)) {
-          throw new Error(payload.error || 'Unable to load subsidy programs.');
-        }
-        setSubsidies(payload.subsidies);
+        setSubsidies(await fetchSubsidyCatalog());
       } catch (error) {
         setLoadError(error.message);
       } finally {
