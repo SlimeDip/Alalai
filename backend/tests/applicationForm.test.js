@@ -110,6 +110,16 @@ test('a saved profile birthday and age fill a new application unless applicant v
   }, profile).applicant_age, 41);
 });
 
+test('manual assessment categories are human-readable in the family needs field', () => {
+  const form = createApplicationFormData({
+    assessment: {
+      damage_categories: ['structural_roofing', 'medical_injuries']
+    }
+  }, { isGuest: true });
+
+  assert.equal(form.declared_needs, 'Structural roofing, Medical injuries');
+});
+
 test('age calculation respects whether the birthday has occurred this year', () => {
   const beforeBirthday = new Date(2026, 3, 2);
   const onBirthday = new Date(2026, 3, 3);

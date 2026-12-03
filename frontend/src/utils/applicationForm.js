@@ -1,3 +1,5 @@
+import { formatCategoryLabel } from './textClean.js';
+
 function firstValue(...values) {
   return values.find((value) => value !== undefined && value !== null);
 }
@@ -42,6 +44,10 @@ export function createApplicationFormData(initialData, user) {
   const savedSubsidies = parseSubsidies(record.applied_subsidies);
   const selectedCaseId = firstValue(initialData?.caseId, record.case_id);
   const birthDate = firstValue(applicant.birthDate, applicant.birth_date, profile.birthDate, '');
+  const assessedNeeds = (assessment.recommended_aid_types || assessment.damage_categories || [])
+    .map(formatCategoryLabel)
+    .filter(Boolean)
+    .join(', ');
 
   return {
     id: firstValue(record.id, record.application_id, ''),
@@ -173,7 +179,7 @@ export function createApplicationFormData(initialData, user) {
     ),
     declared_needs: firstValue(
       record.declared_needs,
-      (assessment.recommended_aid_types || assessment.damage_categories || []).join(', '),
+      assessedNeeds,
       ''
     ),
     rsbsa_number: firstValue(
