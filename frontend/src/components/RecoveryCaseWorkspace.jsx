@@ -26,7 +26,6 @@ import {
 } from '../utils/applicationStorage';
 import {
   deleteRecoveryCase,
-  fetchRecoveryCaseImage,
   fetchCaseDeletionImpact,
   fetchOwnedRecoveryCases,
   renameRecoveryCase
@@ -372,28 +371,6 @@ function CaseDetail({
   const canPrepare = Boolean(recoveryCase.case_id);
 
   const [tab, setTab] = useState('overview');
-  const [caseImageUrl, setCaseImageUrl] = useState('');
-  const [caseImageError, setCaseImageError] = useState('');
-  useEffect(() => {
-    if (!recoveryCase.image_available) return undefined;
-    let active = true;
-    let objectUrl = '';
-    fetchRecoveryCaseImage(recoveryCase.case_id)
-      .then((blob) => {
-        if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
-        setCaseImageUrl(objectUrl);
-      })
-      .catch((requestError) => {
-        if (active) setCaseImageError(requestError.message);
-      });
-    return () => {
-      active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      setCaseImageUrl('');
-      setCaseImageError('');
-    };
-  }, [recoveryCase.case_id, recoveryCase.image_available]);
   const tabsRef = useRef(null);
   const [tabEdges, setTabEdges] = useState({ left: false, right: false });
   const updateTabEdges = useCallback(() => {
@@ -544,15 +521,6 @@ function CaseDetail({
                   )}
                 </>
               ) : <p className="card-subheading">No assessment summary is available.</p>}
-              {recoveryCase.image_available && (
-                <figure className="recovery-case-image">
-                  {caseImageUrl
-                    ? <img src={caseImageUrl} alt={recoveryCase.image_name || 'Uploaded damage photo'} />
-                    : caseImageError
-                      ? <p role="alert">{caseImageError}</p>
-                      : <p role="status">Loading uploaded damage photo…</p>}
-                </figure>
-              )}
               {detail.damageCategories.length > 0 && (
                 <div className="chip-row">
                   {detail.damageCategories.map((category, index) => (

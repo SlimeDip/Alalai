@@ -15,9 +15,7 @@ export async function load(url, context, nextLoad) {
     && process.env.ALALAI_TEST_ASSESSMENT_MOCK === '1'
     && process.env.ALALAI_E2E_TEST_ROOT
     && process.env.DISASTER_RELIEF_DB_PATH
-    && process.env.PRIVATE_DOCUMENTS_DIR
-    && isWithin(path.resolve(process.env.ALALAI_E2E_TEST_ROOT), process.env.DISASTER_RELIEF_DB_PATH)
-    && isWithin(path.resolve(process.env.ALALAI_E2E_TEST_ROOT), process.env.PRIVATE_DOCUMENTS_DIR);
+    && isWithin(path.resolve(process.env.ALALAI_E2E_TEST_ROOT), process.env.DISASTER_RELIEF_DB_PATH);
   if (isIsolatedTest && url.endsWith('/firebase-admin/lib/esm/app/index.js')) {
     return {
       format: 'module',
@@ -59,17 +57,14 @@ export async function load(url, context, nextLoad) {
 
   const testRoot = process.env.ALALAI_E2E_TEST_ROOT;
   const databasePath = process.env.DISASTER_RELIEF_DB_PATH;
-  const storagePath = process.env.PRIVATE_DOCUMENTS_DIR;
   if (
     process.env.NODE_ENV !== 'test'
     || process.env.ALALAI_TEST_ASSESSMENT_MOCK !== '1'
     || !testRoot
     || !databasePath
-    || !storagePath
     || !isWithin(path.resolve(testRoot), databasePath)
-    || !isWithin(path.resolve(testRoot), storagePath)
   ) {
-    throw new Error('Synthetic assessment mock requires an isolated test database and document directory.');
+    throw new Error('Synthetic assessment mock requires an isolated test database.');
   }
 
   const matcherUrl = pathToFileURL(path.join(backendDirectory, 'services', 'subsidyMatcher.js')).href;

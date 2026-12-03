@@ -1,7 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
 import multer from 'multer';
-import db from '../database.js';
 import { analyzeDisasterDamage } from '../services/aiService.js';
 import { buildManualAssessment, describeManualInput, normalizeManualInput } from '../services/manualAssessment.js';
 import { sanitizeValue, UnsafeInputError } from '../middleware/sanitize.js';
@@ -18,10 +17,6 @@ import {
   transferUserRecords,
   unlinkCaseUserRecords
 } from '../services/firebaseDataStore.js';
-import {
-  deletePrivateImage,
-  readPrivateImage
-} from '../services/firebaseStorage.js';
 
 const router = express.Router();
 const DISASTER_TYPES = new Set([
@@ -133,8 +128,8 @@ function formatRecoveryCase(row) {
     loss_records: lossRecords,
     recovery_plans: recoveryPlans,
     custom_name: row.custom_name || null,
-    image_available: Boolean(row.image_storage_path),
-    image_name: row.image_name || null
+    image_available: false,
+    image_name: null
   };
 }
 
@@ -333,9 +328,6 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
         case_id: assessmentId,
         owner_uid: req.firebaseUid,
         custom_name: null,
-        image_storage_path: null,
-        image_mime_type: null,
-        image_name: null,
         applicant_name: applicantName,
         contact_number: contactNumber,
         disaster_type: disasterType,
@@ -420,25 +412,6 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
   }
 });
 
-router.get('/:id/image', requireAuthenticatedUser, async (req, res) => {
-  try {
-    const record = await getRecoveryCase(req.params.id);
-    if (!record || record.owner_uid !== req.firebaseUid || !record.image_storage_path) {
-      return res.status(404).json({ success: false, error: 'Case image not found.' });
-    }
-    const image = await readPrivateImage(record.image_storage_path);
-    res.set({
-      'Content-Type': record.image_mime_type || image.contentType,
-      'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff'
-    });
-    return res.send(image.buffer);
-  } catch (error) {
-    console.error('Unable to load recovery case image:', error);
-    return res.status(503).json({ success: false, error: 'Unable to load the case image from Firebase.' });
-  }
-});
-
 router.patch('/:id/name', requireAuthenticatedUser, async (req, res) => {
   try {
     if (!req.body || typeof req.body.name !== 'string') {
@@ -503,15 +476,6 @@ router.get('/:id', requireAuthenticatedUser, async (req, res) => {
   }
 });
 
-function recoveryDocumentCount(caseId) {
-  const table = db.prepare(
-    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'recovery_documents'"
-  ).get();
-  if (!table) return 0;
-  return db.prepare('SELECT COUNT(*) AS total FROM recovery_documents WHERE case_id = ?')
-    .get(caseId).total;
-}
-
 async function caseDeletionImpact(record, ownerUid) {
   const [aidRecords, applications] = await Promise.all([
     listUserRecords('aidLedger', ownerUid, { field: 'case_id', value: record.case_id }),
@@ -521,8 +485,7 @@ async function caseDeletionImpact(record, ownerUid) {
     loss_records: Array.isArray(record.loss_records) ? record.loss_records.length : 0,
     recovery_plans: Array.isArray(record.recovery_plans) ? record.recovery_plans.length : 0,
     aid_records: aidRecords.length,
-    linked_applications: applications.length,
-    documents: recoveryDocumentCount(record.case_id)
+    linked_applications: applications.length
   };
 }
 
@@ -552,17 +515,9 @@ router.delete('/:id', requireAuthenticatedUser, async (req, res) => {
       return res.status(404).json({ success: false, error: 'Recovery case not found.' });
     }
 
-    if (recoveryDocumentCount(row.case_id) > 0) {
-      return res.status(409).json({
-        success: false,
-        error: 'This case has uploaded documents. Remove them before deleting the case.'
-      });
-    }
-
     const impact = await caseDeletionImpact(row, req.firebaseUid);
     await unlinkCaseUserRecords(row.case_id, req.firebaseUid);
     await deleteRecoveryCase(row.case_id);
-    if (row.image_storage_path) await deletePrivateImage(row.image_storage_path);
 
     res.json({ success: true, message: 'Recovery case deleted.', data: impact });
   } catch (error) {

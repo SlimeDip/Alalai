@@ -1,4 +1,5 @@
 import { apiFetch } from './apiFetch.js';
+import { friendlyMessage } from './friendlyError.js';
 
 export async function runDamageAssessment(formPayload) {
   const body = new FormData();
@@ -90,13 +91,4 @@ export async function renameRecoveryCase(caseId, name) {
     body: JSON.stringify({ name })
   });
   return result.data;
-}
-
-export async function fetchRecoveryCaseImage(caseId) {
-  const response = await apiFetch(`/api/assessments/${encodeURIComponent(caseId)}/image`);
-  if (!response.ok) {
-    const result = await response.json().catch(() => ({}));
-    throw new Error(result.error || 'Unable to load the case image.');
-  }
-  return response.blob();
 }

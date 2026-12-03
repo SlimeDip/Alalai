@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import fs from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +9,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { after, before, test } from 'node:test';
 import Database from 'better-sqlite3';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureLifecycleLockDatabase } from '../services/documentLifecycleLock.js';
 
 let serverProcess;
 let database;
@@ -27,10 +25,7 @@ let secondTrackedId;
 let reminderId;
 let cashAidId;
 let inKindAidId;
-let photoDocumentId;
-let photoStoredName;
 let temporaryDirectory;
-let privateDocumentDirectory;
 const nativeFetch = globalThis.fetch;
 
 globalThis.fetch = (input, init = {}) => {
@@ -52,30 +47,6 @@ async function unusedPort() {
     listener.close((error) => (error ? reject(error) : resolve()));
   });
   return port;
-}
-
-async function uploadDocument({
-  filename,
-  bytes,
-  mediaType,
-  caseId: documentCaseId = caseId,
-  applicationId = ''
-}) {
-  const form = new FormData();
-  form.append('case_id', documentCaseId);
-  if (applicationId) form.append('application_id', applicationId);
-  form.append('category', 'DAMAGE_PHOTO');
-  form.append('description', 'Test supporting photo');
-  form.append('document', new Blob([bytes], { type: mediaType }), filename);
-  const response = await fetch(`${baseUrl}/api/documents`, {
-    method: 'POST',
-    headers: {
-      Cookie: cookie,
-      'X-CSRF-Token': csrfToken
-    },
-    body: form
-  });
-  return { response, result: await response.json() };
 }
 
 async function api(pathname, { method = 'GET', body, session = true, token = csrfToken } = {}) {
@@ -130,7 +101,6 @@ async function register(email) {
 before(async () => {
   temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'alalai-app-test-'));
   const databasePath = path.join(temporaryDirectory, 'isolated.sqlite');
-  privateDocumentDirectory = path.join(temporaryDirectory, 'private-documents');
   const legacyDatabase = new Database(databasePath);
   legacyDatabase.exec(`
     CREATE TABLE applications (
@@ -183,8 +153,6 @@ before(async () => {
     '[]'
   );
   legacyDatabase.close();
-  fs.mkdirSync(privateDocumentDirectory);
-  ensureLifecycleLockDatabase(privateDocumentDirectory);
   const port = await unusedPort();
   baseUrl = `http://127.0.0.1:${port}`;
   serverProcess = spawn(process.execPath, [
@@ -197,9 +165,7 @@ before(async () => {
       ...process.env,
       PORT: String(port),
       DISASTER_RELIEF_DB_PATH: databasePath,
-      PRIVATE_DOCUMENTS_DIR: privateDocumentDirectory,
       NODE_ENV: 'test',
-      FIREBASE_STORAGE_BUCKET: '',
       FIREBASE_PROJECT_ID: 'alalai-test-project',
       ALALAI_E2E_TEST_ROOT: temporaryDirectory,
       ALALAI_E2E_BACKEND_DIR: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
@@ -893,226 +859,6 @@ test('aid ledger separates cash and in-kind totals and enforces validation and o
   const afterCashDelete = await api(`/api/aid?case_id=${caseId}`);
   assert.equal(afterCashDelete.result.summary.cash_total_php, 0);
   assert.equal(afterCashDelete.result.summary.in_kind_entries, 2);
-});
-
-test('document vault validates file content, protects ownership, and securely downloads and deletes files', async () => {
-  const pngBytes = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5WQAAAAASUVORK5CYII=',
-    'base64'
-  );
-  const uploaded = await uploadDocument({
-    filename: 'damage-photo.png',
-    bytes: pngBytes,
-    mediaType: 'image/png',
-    applicationId: secondApplicationId
-  });
-  assert.equal(uploaded.response.status, 201);
-  const photo = uploaded.result.data;
-  photoDocumentId = photo.document_id;
-  photoStoredName = photo.stored_name;
-  assert.equal(photo.media_type, 'image/png');
-  assert.equal(photo.original_filename, 'damage-photo.png');
-  assert.match(photo.stored_name, /^DOC-[0-9a-f-]+\.png$/);
-  assert.equal(fs.existsSync(path.join(privateDocumentDirectory, photo.stored_name)), true);
-
-  const listed = await fetch(`${baseUrl}/api/documents?case_id=${caseId}`, {
-    headers: { Cookie: cookie }
-  });
-  const listing = await listed.json();
-  assert.equal(listing.data.length, 1);
-  assert.equal(listing.data[0].document_id, photo.document_id);
-
-  const preview = await fetch(`${baseUrl}/api/documents/${photo.document_id}/preview`, {
-    headers: { Cookie: cookie }
-  });
-  assert.equal(preview.status, 200);
-  assert.equal(preview.headers.get('content-type'), 'image/png');
-  assert.match(preview.headers.get('content-disposition'), /^inline;/);
-  assert.deepEqual(Buffer.from(await preview.arrayBuffer()), pngBytes);
-
-  const download = await fetch(`${baseUrl}/api/documents/${photo.document_id}/download`, {
-    headers: { Cookie: cookie }
-  });
-  assert.equal(download.status, 200);
-  assert.match(download.headers.get('content-disposition'), /^attachment;/);
-
-  const metadataUpdate = await fetch(`${baseUrl}/api/documents/${photo.document_id}`, {
-    method: 'PUT',
-    headers: {
-      Cookie: cookie,
-      'X-CSRF-Token': csrfToken,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      category: 'SUPPORTING',
-      description: 'Updated test document'
-    })
-  });
-  assert.equal(metadataUpdate.status, 200);
-  assert.equal((await metadataUpdate.json()).data.category, 'SUPPORTING');
-
-  const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n');
-  const uploadedPdf = await uploadDocument({
-    filename: 'receipt.pdf',
-    bytes: pdfBytes,
-    mediaType: 'application/pdf'
-  });
-  assert.equal(uploadedPdf.response.status, 201);
-  const pdfPreview = await fetch(`${baseUrl}/api/documents/${uploadedPdf.result.data.document_id}/preview`, {
-    headers: { Cookie: cookie }
-  });
-  assert.equal(pdfPreview.status, 415);
-
-  const invalidContent = await uploadDocument({
-    filename: 'not-an-image.png',
-    bytes: Buffer.from('not a PNG image'),
-    mediaType: 'image/png'
-  });
-  assert.equal(invalidContent.response.status, 400);
-
-  const unsupported = await uploadDocument({
-    filename: 'notes.txt',
-    bytes: Buffer.from('plain text'),
-    mediaType: 'text/plain'
-  });
-  assert.equal(unsupported.response.status, 400);
-
-  const oversized = await uploadDocument({
-    filename: 'too-large.png',
-    bytes: Buffer.alloc(10 * 1024 * 1024 + 1, 0),
-    mediaType: 'image/png'
-  });
-  assert.equal(oversized.response.status, 400);
-
-  const unauthorizedDownload = await fetch(`${baseUrl}/api/documents/${photo.document_id}/download`, {
-    headers: { Cookie: secondUserSession.cookie }
-  });
-  assert.equal(unauthorizedDownload.status, 404);
-  const unauthorizedDelete = await fetch(`${baseUrl}/api/documents/${photo.document_id}`, {
-    method: 'DELETE',
-    headers: {
-      Cookie: secondUserSession.cookie,
-      'X-CSRF-Token': secondUserSession.csrfToken
-    }
-  });
-  assert.equal(unauthorizedDelete.status, 404);
-  assert.equal(database.prepare('SELECT 1 FROM recovery_documents WHERE document_id = ?')
-    .get(photo.document_id) != null, true);
-  assert.equal(fs.existsSync(path.join(privateDocumentDirectory, photo.stored_name)), true);
-  const unauthorizedList = await fetch(`${baseUrl}/api/documents?case_id=${caseId}`, {
-    headers: { Cookie: secondUserSession.cookie }
-  });
-  assert.equal(unauthorizedList.status, 404);
-
-  const deleted = await fetch(`${baseUrl}/api/documents/${uploadedPdf.result.data.document_id}`, {
-    method: 'DELETE',
-    headers: { Cookie: cookie, 'X-CSRF-Token': csrfToken }
-  });
-  assert.equal(deleted.status, 200);
-  assert.equal(fs.existsSync(path.join(privateDocumentDirectory, uploadedPdf.result.data.stored_name)), false);
-  const afterDelete = await fetch(`${baseUrl}/api/documents/${uploadedPdf.result.data.document_id}/download`, {
-    headers: { Cookie: cookie }
-  });
-  assert.equal(afterDelete.status, 404);
-});
-
-test('document downloads and previews reject a symlinked stored file', async (t) => {
-  const documentPath = path.join(privateDocumentDirectory, photoStoredName);
-  const backupPath = `${documentPath}.original`;
-  const outsidePath = path.join(temporaryDirectory, 'outside-preview.png');
-  const outsideContents = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5WQAAAAASUVORK5CYII=',
-    'base64'
-  );
-  fs.writeFileSync(outsidePath, outsideContents);
-  fs.renameSync(documentPath, backupPath);
-  try {
-    fs.symlinkSync(outsidePath, documentPath, process.platform === 'win32' ? 'file' : undefined);
-  } catch (error) {
-    fs.renameSync(backupPath, documentPath);
-    if (process.platform === 'win32' && ['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
-      t.skip('The current Windows account cannot create a file symlink.');
-      return;
-    }
-    throw error;
-  }
-
-  try {
-    const download = await fetch(`${baseUrl}/api/documents/${photoDocumentId}/download`, {
-      headers: { Cookie: cookie }
-    });
-    const preview = await fetch(`${baseUrl}/api/documents/${photoDocumentId}/preview`, {
-      headers: { Cookie: cookie }
-    });
-    assert.equal(download.status, 500);
-    assert.equal(preview.status, 500);
-    assert.deepEqual(fs.readFileSync(outsidePath), outsideContents);
-  } finally {
-    fs.unlinkSync(documentPath);
-    fs.renameSync(backupPath, documentPath);
-  }
-});
-
-test('download and preview routes reject invalid stored paths', async () => {
-  const invalidDocumentId = 'DOC-INVALID-PRIVATE-PATH';
-  database.prepare(`
-    INSERT INTO recovery_documents (
-      document_id, user_id, case_id, application_id, original_filename,
-      stored_name, media_type, file_size, category, description
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    invalidDocumentId,
-    userId,
-    caseId,
-    applicationId,
-    'invalid.png',
-    '..\\outside.png',
-    'image/png',
-    10,
-    'OTHER',
-    ''
-  );
-  try {
-    const download = await fetch(`${baseUrl}/api/documents/${invalidDocumentId}/download`, {
-      headers: { Cookie: cookie }
-    });
-    const preview = await fetch(`${baseUrl}/api/documents/${invalidDocumentId}/preview`, {
-      headers: { Cookie: cookie }
-    });
-    assert.equal(download.status, 500);
-    assert.equal(preview.status, 500);
-  } finally {
-    database.prepare('DELETE FROM recovery_documents WHERE document_id = ?').run(invalidDocumentId);
-  }
-});
-
-test('document storage failures return an error without inserting a database record', async () => {
-  const pngBytes = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5WQAAAAASUVORK5CYII=',
-    'base64'
-  );
-  const existing = await fetch(`${baseUrl}/api/documents?case_id=${caseId}`, {
-    headers: { Cookie: cookie }
-  });
-  const existingRows = (await existing.json()).data;
-  const displacedDirectory = `${privateDocumentDirectory}-backup`;
-  fs.renameSync(privateDocumentDirectory, displacedDirectory);
-  fs.writeFileSync(privateDocumentDirectory, 'not a directory');
-  try {
-    const failed = await uploadDocument({
-      filename: 'storage-failure.png',
-      bytes: pngBytes,
-      mediaType: 'image/png'
-    });
-    assert.equal(failed.response.status, 500);
-  } finally {
-    fs.unlinkSync(privateDocumentDirectory);
-    fs.renameSync(displacedDirectory, privateDocumentDirectory);
-  }
-  const afterFailure = await fetch(`${baseUrl}/api/documents?case_id=${caseId}`, {
-    headers: { Cookie: cookie }
-  });
-  assert.equal((await afterFailure.json()).data.length, existingRows.length);
 });
 
 test('account application writes reject requests without a valid authenticated session', async () => {

@@ -32,6 +32,7 @@ import {
 } from './utils/recoveryCaseWorkspace';
 import { auth, firebaseConfigured } from './firebase';
 import { apiFetch } from './utils/apiFetch';
+import { friendlyMessage } from './utils/friendlyError';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('landing');
