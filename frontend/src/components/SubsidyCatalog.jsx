@@ -120,9 +120,6 @@ export default function SubsidyCatalog({ onSelectSubsidyForApplication}) {
                 </div>
                 <h3 className="catalog-title">{sub.title}</h3>
                 <p className="catalog-purpose">{stripPlanningEstimate(program.purpose)}</p>
-                {program.lastReviewedOn && (
-                  <p className="catalog-meta">{"Reviewed"} {program.lastReviewedOn}</p>
-                )}
                 <div className="catalog-actions">
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedModalSubsidy(sub)}>
                     {"Details"}

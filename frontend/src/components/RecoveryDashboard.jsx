@@ -116,7 +116,8 @@ export default function RecoveryDashboard({
   onOpenApplication,
   onOpenAidOptions,
   onOpenSaved,
-  onOpenAidLedger
+  onOpenAidLedger,
+  refreshSignal = 0
 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -165,7 +166,7 @@ export default function RecoveryDashboard({
 
     loadDashboard();
     return () => { active = false; };
-  }, [canViewCases, isAccountUser, refreshVersion]);
+  }, [canViewCases, isAccountUser, refreshVersion, refreshSignal]);
 
   const view = getRecoveryDashboardView({ loading, error, data });
 
@@ -266,6 +267,11 @@ export default function RecoveryDashboard({
             </p>
           )}
         </div>
+        {canViewCases && view.state === 'ready' && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={refresh} disabled={loading}>
+            <RefreshCw size={14} aria-hidden /> {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        )}
       </header>
 
       {!canViewCases && (

@@ -1,5 +1,5 @@
 import { formatCategoryLabel, stripPlanningEstimate } from '../utils/textClean';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   AlertTriangle,
   User,
@@ -26,6 +26,8 @@ import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
 import ProgramDetailsDialog, { StatusTag, agencyShort } from './ProgramDetailsDialog';
 import LocationFields from './LocationFields';
 import ManualChecklist, { createManualState, getManualProblem, toManualPayload } from './ManualChecklist';
+
+const MAX_DAMAGE_IMAGES = 5;
 
 const DISASTERS = [
   { value: 'Typhoon', icon: Wind, title: 'Typhoon / Strong Winds', description: 'Strong winds, roof damage' },
@@ -61,8 +63,9 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const [damageImage, setDamageImage] = useState(null);
-  const [imagePreview, setImagePreview] = useState('');
+  const [damageImages, setDamageImages] = useState([]); // [{ id, file, url }]
+  const imagesRef = useRef([]);
+  imagesRef.current = damageImages;
 
   useEffect(() => {
     if (user && !user.isGuest) {
@@ -78,11 +81,9 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     }
   }, [user]);
 
-  useEffect(() => {
-    return () => {
-      if (imagePreview) URL.revokeObjectURL(imagePreview);
-    };
-  }, [imagePreview]);
+  useEffect(() => () => {
+    imagesRef.current.forEach((img) => URL.revokeObjectURL(img.url));
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -95,29 +96,38 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   };
 
   const handleImageChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!allowedTypes.includes(file.type)) {
-      setErrorMsg("Please choose a JPG, PNG, or WebP image.");
-      e.target.value = '';
-      return;
+    const accepted = [];
+    let message = '';
+    for (const file of files) {
+      if (!allowedTypes.includes(file.type)) {
+        message = "Only JPG, PNG, or WebP images were added.";
+      } else if (file.size > 8 * 1024 * 1024) {
+        message = "Images larger than 8 MB were skipped.";
+      } else if (damageImages.length + accepted.length >= MAX_DAMAGE_IMAGES) {
+        message = `You can add up to ${MAX_DAMAGE_IMAGES} photos. Extra photos were skipped.`;
+        break;
+      } else {
+        accepted.push({
+          id: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
+          file,
+          url: URL.createObjectURL(file)
+        });
+      }
     }
-    if (file.size > 8 * 1024 * 1024) {
-      setErrorMsg("The image must be 8 MB or smaller.");
-      e.target.value = '';
-      return;
-    }
-    if (imagePreview) URL.revokeObjectURL(imagePreview);
-    setDamageImage(file);
-    setImagePreview(URL.createObjectURL(file));
-    setErrorMsg('');
+    if (accepted.length) setDamageImages((prev) => [...prev, ...accepted]);
+    setErrorMsg(message);
   };
 
-  const clearImage = () => {
-    if (imagePreview) URL.revokeObjectURL(imagePreview);
-    setDamageImage(null);
-    setImagePreview('');
+  const removeImage = (id) => {
+    setDamageImages((prev) => {
+      const target = prev.find((img) => img.id === id);
+      if (target) URL.revokeObjectURL(target.url);
+      return prev.filter((img) => img.id !== id);
+    });
   };
 
   const goStep = (step) => {
@@ -138,7 +148,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   const handleAnalyze = async (e) => {
     e.preventDefault();
 
-    if (inputMethod === 'ai' && !formData.damageDescription.trim() && !damageImage) {
+    if (inputMethod === 'ai' && !formData.damageDescription.trim() && damageImages.length === 0) {
       setErrorMsg("Please provide a damage description, a photo, or both for analysis.");
       return;
     }
@@ -172,16 +182,16 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
         ...applicantFields,
         ...assessmentPayload,
         incidentDate: formData.incidentDate,
-        damageImage: isManual ? null : damageImage
+        damageImages: isManual ? [] : damageImages.map((img) => img.file)
       });
       setResult(assessment);
       goStep(3);
     } catch (err) {
       console.error(err);
       if (err.code === 'NO_DAMAGE_DETECTED') {
-        setErrorMsg("No visible damage was detected in the uploaded photo. Please describe the specific damage in the text box below so we can assess it accurately.");
+        setErrorMsg("No visible damage was detected in the uploaded photos. Please describe the specific damage in the text box below so we can assess it accurately.");
       } else if (err.code === 'IRRELEVANT_IMAGE' || err.isRelevanceError) {
-        setErrorMsg("The uploaded image does not appear to show disaster-related damage. Please upload a clear photo of the affected property or area.");
+        setErrorMsg("The uploaded images do not appear to show disaster-related damage. Please upload clear photos of the affected property or area.");
       } else if (err.code === 'AI_UNAVAILABLE') {
         const diagnostic = err.diagnosticCode ? ` (provider code: ${err.diagnosticCode})` : '';
         setErrorMsg(`The AI damage analysis service is temporarily unavailable. Please try again in a few moments, or use the Manual Checklist method instead.${diagnostic}`);
@@ -377,26 +387,32 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
                     />
                   </div>
                   <div className="form-group">
-                    <label className="form-label">{"Add a damage photo · optional"}</label>
-                    <p className="field-help">{"JPG, PNG or WebP, up to 8 MB. The photo is sent for this analysis only and is not saved with your case."}</p>
-                    {!damageImage ? (
+                    <label className="form-label">{"Add damage photos · optional"}</label>
+                    <p className="field-help">{`JPG, PNG or WebP, up to 8 MB each, up to ${MAX_DAMAGE_IMAGES} photos. Photos are sent for this analysis only and are not saved with your case.`}</p>
+                    {damageImages.length > 0 && (
+                      <ul className="image-upload-grid">
+                        {damageImages.map((img, index) => (
+                          <li key={img.id} className="image-upload-preview">
+                            <img src={img.url} alt={`Selected damage photo ${index + 1}`} />
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => removeImage(img.id)}>
+                              <X size={14} /> {"Remove"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {damageImages.length < MAX_DAMAGE_IMAGES && (
                       <label className="upload-drop">
                         <ImagePlus size={24} aria-hidden />
-                        <span><strong>{"Choose a photo"}</strong> {"from your device"}</span>
+                        <span><strong>{damageImages.length ? "Add more photos" : "Choose photos"}</strong> {"from your device"}</span>
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
+                          multiple
                           onChange={handleImageChange}
                           className="upload-drop-input"
                         />
                       </label>
-                    ) : (
-                      <div className="image-upload-preview">
-                        <img src={imagePreview} alt={"Selected damage photo preview"} />
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={clearImage}>
-                          <X size={14} /> {"Remove photo"}
-                        </button>
-                      </div>
                     )}
                   </div>
                 </>

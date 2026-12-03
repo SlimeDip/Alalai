@@ -5,14 +5,14 @@ export async function runDamageAssessment(formPayload) {
   const body = new FormData();
 
   Object.entries(formPayload).forEach(([key, value]) => {
-    if (key !== 'damageImage' && value !== undefined && value !== null) {
+    if (key !== 'damageImages' && value !== undefined && value !== null) {
       body.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
     }
   });
 
-  if (formPayload.damageImage) {
-    body.append('damageImage', formPayload.damageImage);
-  }
+  (formPayload.damageImages || []).forEach((file) => {
+    body.append('damageImages', file);
+  });
 
   let response;
   try {

@@ -32,9 +32,10 @@ const FIELD_LIMITS = {
   barangay: 120,
   incidentDate: 10
 };
+const MAX_DAMAGE_IMAGES = 5;
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024 },
+  limits: { fileSize: 8 * 1024 * 1024, files: MAX_DAMAGE_IMAGES },
   fileFilter: (req, file, callback) => {
     const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
     callback(null, allowedTypes.has(file.mimetype));
@@ -152,9 +153,16 @@ function isFirestorePermissionDenied(error) {
 
 // Run damage assessment and save the result to Firestore. Manual checklist submissions are scored
 // by deterministic rules; only the AI Smart Assistant path calls Gemini.
-router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (req, res) => {
+router.post('/', requireAuthenticatedUser, upload.fields([
+  { name: 'damageImages', maxCount: MAX_DAMAGE_IMAGES },
+  { name: 'damageImage', maxCount: 1 }
+]), async (req, res) => {
   let stage = 'request-validation';
   try {
+    const damageImages = [
+      ...(req.files?.damageImages || []),
+      ...(req.files?.damageImage || [])
+    ].slice(0, MAX_DAMAGE_IMAGES);
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       return res.status(400).json({
         success: false,
@@ -244,7 +252,7 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
     if (
       !isManual
       && (typeof damageDescription !== 'string' || damageDescription.trim().length === 0)
-      && !req.file
+      && damageImages.length === 0
     ) {
       return res.status(400).json({
         success: false,
@@ -277,7 +285,7 @@ router.post('/', requireAuthenticatedUser, upload.single('damageImage'), async (
         damageDescription,
         location,
         householdSize: Number(householdSize) || 1,
-        image: req.file
+        images: damageImages
       });
     const assessmentId = 'CASE-' + crypto.randomUUID();
     stage = 'assessment-result-validation';

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   EmailAuthProvider,
   GoogleAuthProvider,
@@ -59,6 +59,24 @@ export default function App() {
   const [selectedApplicationData, setSelectedApplicationData] = useState(null);
   const [applicationFormVersion, setApplicationFormVersion] = useState(0);
   const [workflowCaseId, setWorkflowCaseId] = useState('');
+
+  // The dashboard stays mounted once opened, so coming back to it shows what you left
+  // (same case, same scroll spot) instead of fetching everything again.
+  const [dashboardMounted, setDashboardMounted] = useState(false);
+  const [dashboardRefresh, setDashboardRefresh] = useState(0);
+  const dashboardScroll = useRef(0);
+  if (activeTab === 'dashboard' && !dashboardMounted) setDashboardMounted(true);
+
+  useEffect(() => {
+    if (activeTab !== 'dashboard') return undefined;
+    const remember = () => { dashboardScroll.current = window.scrollY; };
+    window.addEventListener('scroll', remember, { passive: true });
+    return () => window.removeEventListener('scroll', remember);
+  }, [activeTab]);
+
+  useLayoutEffect(() => {
+    if (activeTab === 'dashboard') window.scrollTo({ top: dashboardScroll.current });
+  }, [activeTab]);
 
   useEffect(() => {
     try {
@@ -459,8 +477,14 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'dashboard' && (
-            <RecoveryDashboard key={user?.id || user?.user_id || 'guest'} {...dashboardProps} />
+          {dashboardMounted && (
+            <div style={{ display: activeTab === 'dashboard' ? 'block' : 'none' }}>
+              <RecoveryDashboard
+                key={user?.id || user?.user_id || 'guest'}
+                {...dashboardProps}
+                refreshSignal={dashboardRefresh}
+              />
+            </div>
           )}
 
           <div style={{ display: activeTab === 'assessment' ? 'block' : 'none' }}>
@@ -469,6 +493,8 @@ export default function App() {
               onSelectSubsidyForApplication={handleSelectSubsidyForApplication}
               onViewReliefOptions={() => setActiveTab('subsidies')}
               onViewDashboard={() => {
+                dashboardScroll.current = 0;
+                setDashboardRefresh((version) => version + 1);
                 setActiveTab('dashboard');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
