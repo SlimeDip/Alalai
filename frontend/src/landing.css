@@ -420,8 +420,9 @@ html.dark .lp-records-panel { background: #232d45; }
     font-size: 3.2rem;
     margin-bottom: 16px;
   }
+}
 
-  @media (max-width: 480px) {
+@media (max-width: 480px) {
   .lp-tiles { gap: 12px; }
 
   .lp-tile {
