@@ -28,6 +28,7 @@ import {
   summarizeRecoveryDashboard
 } from '../utils/recoveryDashboard';
 import { getCaseTitle } from '../utils/caseNames';
+import { getApplicationCompletionTag } from '../utils/applicationForm';
 import { getCaseLocation, normalizeRecoverySeverity } from '../utils/recoveryCaseWorkspace';
 import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
 import { findApplicationForProgram } from '../utils/recoveryCaseWorkspace';
@@ -35,13 +36,6 @@ import ProgramRow from './ProgramRow';
 import ProgramDetailsDialog from './ProgramDetailsDialog';
 
 const SEVERITY_LABEL = { severe: 'Severe', moderate: 'Moderate', low: 'Low', unknown: 'Not rated' };
-// Applications without a workflow status are simply saved; there is no separate draft state.
-function statusLabel(status) {
-  const value = String(status || '').trim().toUpperCase();
-  if (!value || value === 'DRAFT') return 'Saved';
-  return value.replace(/_/g, ' ');
-}
-
 function dateLabel(value) {
   if (!value) return '';
   const dateValue = String(value);
@@ -236,11 +230,11 @@ export default function RecoveryDashboard({
         title: 'Application submitted',
         next: 'submit your application',
         detail: journey.steps.find((step) => step.key === 'submitted').done
-          ? 'Sent to the agency'
+          ? 'PDF saved or shared'
           : journey.draftApplication ? 'Saved, ready to review' : 'Not yet',
         cta: journey.draftApplication ? 'Review application' : 'Review applications',
         why: journey.draftApplication
-          ? 'Review your saved application, then print or submit it to the agency.'
+          ? 'Download or share your application as a PDF, then hand it to the agency.'
           : 'Open your applications to review and send them.',
         onClick: () => (journey.draftApplication ? onOpenApplication(journey.draftApplication) : onOpenSaved())
       },
@@ -400,8 +394,10 @@ export default function RecoveryDashboard({
 
                 {nextStep ? (
                   <div className="dash-next">
-                    <div>
-                      <strong>Next: {nextStep.next}</strong>
+                    <span className="dash-next-icon" aria-hidden><ArrowRight size={20} /></span>
+                    <div className="dash-next-body">
+                      <span className="dash-next-eyebrow">Next step</span>
+                      <strong>{nextStep.next.charAt(0).toUpperCase() + nextStep.next.slice(1)}</strong>
                       <p>{nextStep.why}</p>
                     </div>
                     <button type="button" className="btn btn-primary btn-sm" onClick={nextStep.onClick}>
@@ -410,7 +406,9 @@ export default function RecoveryDashboard({
                   </div>
                 ) : (
                   <div className="dash-next is-done">
-                    <div>
+                    <span className="dash-next-icon" aria-hidden><Check size={20} /></span>
+                    <div className="dash-next-body">
+                      <span className="dash-next-eyebrow">All done</span>
                       <strong>All steps complete</strong>
                       <p>Keep your aid ledger up to date as more help arrives.</p>
                     </div>
@@ -480,7 +478,10 @@ export default function RecoveryDashboard({
                                 <strong>{getApplicationTitle(application)}</strong>
                                 <span>{[getApplicationProgram(application), application.applicant_name].filter(Boolean).join(' · ') || 'Saved application'}</span>
                               </span>
-                              <span className="badge badge-agency">{statusLabel(application.status)}</span>
+                              {(() => {
+                                const tag = getApplicationCompletionTag(application);
+                                return <span className={`badge badge-${tag.tone}`}>{tag.label}</span>;
+                              })()}
                             </button>
                           </li>
                         ))}

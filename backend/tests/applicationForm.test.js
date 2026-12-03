@@ -101,7 +101,7 @@ test('a saved profile with zero children fills the form as text, not a number', 
   const noProfileValue = createApplicationFormData(null, { name: 'Resident', childrenCount: '' });
   assert.equal(noProfileValue.children_count, '');
 
-  assert.equal(createApplicationFormData(null, { isGuest: true }).children_count, '0');
+  assert.equal(createApplicationFormData(null, { isGuest: true }).children_count, '');
 });
 
 test('a saved profile birthday and age fill a new application unless applicant values are explicit', () => {
@@ -241,11 +241,19 @@ test('automatic auto-fill only fills fields that are still empty or on their def
   const form = {
     applicant_name: '',
     province: 'Cebu',
-    civil_status: 'Kasal (Married)',
-    valid_id_type: 'Philippine National ID (PhilSys)'
+    civil_status: '',
+    valid_id_type: ''
   };
   const { next, changed } = applyApplicationAutofill(form, values, { onlyUnfilled: true });
   assert.deepEqual(changed.map((item) => item.field), ['applicant_name', 'civil_status', 'valid_id_type']);
   assert.equal(next.province, 'Cebu');
   assert.equal(applyApplicationAutofill(form, values).next.province, 'Leyte');
+});
+
+test('a new application leaves civil status, ID type, spouse and children empty', () => {
+  const form = createApplicationFormData(null, { isGuest: true });
+  assert.equal(form.civil_status, '');
+  assert.equal(form.valid_id_type, '');
+  assert.equal(form.spouse_name, '');
+  assert.equal(form.children_count, '');
 });

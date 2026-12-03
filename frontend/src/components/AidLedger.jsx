@@ -334,13 +334,6 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
       <div className="aid-ledger-head">
         <div>
           <h1 className="card-heading-lg" style={{ marginBottom: 4 }}>{"Aid Received Ledger"}</h1>
-          {!isAccountUser && (
-            <p className="field-help">
-              {"You're using a guest session. "}
-              <button type="button" className="dash-link" onClick={onOpenLogin}>{"Sign in"}</button>
-              {" to keep this ledger on every device."}
-            </p>
-          )}
         </div>
       </div>
 

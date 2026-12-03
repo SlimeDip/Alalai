@@ -26,6 +26,7 @@ import {
   applyCaseAutofill,
   calculateAge,
   createApplicationFormData,
+  getApplicationCompleteness,
   getApplicationAutofillValues,
   getCaseAutofillValues,
   sortApplicationsByRecency
@@ -33,6 +34,7 @@ import {
 import LocationFields from './LocationFields';
 
 const PROGRAM_REQUIRED_MESSAGE = 'Choose the aid program this application is for.';
+const ATTESTATION_REQUIRED_MESSAGE = 'Confirm the sworn attestation before saving or printing this application.';
 
 export default function OfficialApplicationView({
   initialData,
@@ -192,6 +194,13 @@ export default function OfficialApplicationView({
   }, [formData.case_id, recoveryCases]);
 
   const selectedProgram = getApplicationProgram(formData);
+  const completeness = useMemo(
+    () => getApplicationCompleteness(formData, selectedProgram),
+    [formData, selectedProgram]
+  );
+  const isMissing = (field) => completeness.fields.has(field);
+  const Req = ({ field }) => (isMissing(field) ? <span className="req-star" aria-hidden>*</span> : null);
+  const invalid = (field, base) => `${base}${isMissing(field) ? ' is-invalid' : ''}`;
 
   const handleProgramChange = (event) => {
     const title = event.target.value;
@@ -229,24 +238,44 @@ export default function OfficialApplicationView({
     }));
   };
 
-  const handlePrint = () => {
+  // Downloading, sharing or printing the application is what completes the "submitted" step.
+  const markSubmitted = async () => {
+    try {
+      await persistApplication('SUBMITTED');
+      return true;
+    } catch (error) {
+      console.error('Could not record the submission', error);
+      return false;
+    }
+  };
+
+  const checkReadyToExport = () => {
     if (!selectedProgram) {
       setSaveError(PROGRAM_REQUIRED_MESSAGE);
       setActiveView('editor');
-      return;
+      return false;
     }
+    if (!formData.sworn_attestation) {
+      setSaveError(ATTESTATION_REQUIRED_MESSAGE);
+      setActiveView('editor');
+      return false;
+    }
+    return true;
+  };
+
+  const handlePrint = () => {
+    if (!checkReadyToExport()) return;
     setSaveError('');
     setActiveView('preview');
     // Let the preview render before the print dialog captures the page.
-    setTimeout(() => window.print(), 200);
+    setTimeout(async () => {
+      window.print();
+      await markSubmitted();
+    }, 200);
   };
 
   const handleSavePdf = async () => {
-    if (!selectedProgram) {
-      setSaveError(PROGRAM_REQUIRED_MESSAGE);
-      setActiveView('editor');
-      return;
-    }
+    if (!checkReadyToExport()) return;
     setSaveError('');
     setSaveSuccess('');
     setPdfBusy(true);
@@ -255,8 +284,10 @@ export default function OfficialApplicationView({
       const blob = await createApplicationPdf(form);
       const filename = buildPdfFilename(formData, selectedProgram);
       const result = await shareOrDownloadPdf(blob, filename, `${selectedProgram} application`);
-      if (result === 'shared') setSaveSuccess('PDF ready to share.');
-      if (result === 'downloaded') setSaveSuccess(`PDF downloaded: ${filename}`);
+      if (result === 'cancelled') return;
+      const recorded = await markSubmitted();
+      const message = result === 'shared' ? 'PDF ready to share.' : `PDF downloaded: ${filename}`;
+      setSaveSuccess(recorded ? `${message} Marked as submitted.` : `${message} It could not be saved to your records, so use Save Application.`);
     } catch (error) {
       console.error('PDF export failed', error);
       setSaveError('We could not create the PDF. Use Print and choose "Save as PDF" instead.');
@@ -265,43 +296,50 @@ export default function OfficialApplicationView({
     }
   };
 
+  // Saves the application to the account (or this browser). `status` is only passed when the
+  // person has just downloaded, shared or printed it, which marks it as submitted.
+  const persistApplication = async (status = '') => {
+    const application = {
+      ...formData,
+      status: status || formData.status || '',
+      applicant_name: formData.applicant_name || user?.name || 'Guest'
+    };
+    let savedApplication;
+    if (user && !user.isGuest) {
+      savedApplication = await saveAccountApplication(application);
+      // A browser-only record becomes an account record, so drop the browser copy.
+      if (typeof application.id === 'string' && application.id.startsWith('LOCAL-')) {
+        removeBrowserApplication(application.id);
+      }
+    } else {
+      savedApplication = saveBrowserApplication(application);
+    }
+    setFormData((prev) => ({
+      ...prev,
+      id: savedApplication.id,
+      reference_number: savedApplication.reference_number,
+      case_id: savedApplication.case_id,
+      status: savedApplication.status
+    }));
+    if (onSavedSuccess) onSavedSuccess(savedApplication);
+    return savedApplication;
+  };
+
   const handleSaveToDatabase = async () => {
     if (!selectedProgram) {
       setSaveError(PROGRAM_REQUIRED_MESSAGE);
       return;
     }
     if (!formData.sworn_attestation) {
-      setSaveError("Confirm the sworn attestation before saving or printing this application.");
+      setSaveError(ATTESTATION_REQUIRED_MESSAGE);
       return;
     }
     setSaving(true);
     setSaveSuccess('');
     setSaveError('');
     try {
-      const application = {
-        ...formData,
-        status: '',
-        applicant_name: formData.applicant_name || user?.name || 'Guest'
-      };
-      let savedApplication;
-      if (user && !user.isGuest) {
-        savedApplication = await saveAccountApplication(application);
-        // A browser-only record becomes an account record, so drop the browser copy.
-        if (typeof application.id === 'string' && application.id.startsWith('LOCAL-')) {
-          removeBrowserApplication(application.id);
-        }
-      } else {
-        savedApplication = saveBrowserApplication(application);
-      }
-      setFormData((prev) => ({
-        ...prev,
-        id: savedApplication.id,
-        reference_number: savedApplication.reference_number,
-        case_id: savedApplication.case_id,
-        status: savedApplication.status
-      }));
+      const savedApplication = await persistApplication();
       setSaveSuccess(`${user && !user.isGuest ? 'Record saved to your account.' : 'Record saved in this browser.'} ${savedApplication.reference_number}`);
-      if (onSavedSuccess) onSavedSuccess(savedApplication);
     } catch (err) {
       setSaveError(err.message);
     } finally {
@@ -399,14 +437,14 @@ export default function OfficialApplicationView({
             <h3 className="app-section-title"><span>1</span>{"Aid program"}</h3>
             <div className="form-group">
               <label className="form-label" htmlFor="application-program">
-                {"This application is for"} *
+                {"This application is for"}<Req field="program" />
               </label>
               <select
                 id="application-program"
                 name="program"
                 value={selectedProgram}
                 onChange={handleProgramChange}
-                className={`form-select${saveError === PROGRAM_REQUIRED_MESSAGE ? ' is-invalid' : ''}`}
+                className={`form-select${saveError === PROGRAM_REQUIRED_MESSAGE || isMissing('program') ? ' is-invalid' : ''}`}
                 aria-required="true"
                 aria-invalid={saveError === PROGRAM_REQUIRED_MESSAGE}
               >
@@ -438,33 +476,33 @@ export default function OfficialApplicationView({
             <h3 className="app-section-title"><span>2</span>{"Applicant"}</h3>
             <div className="app-grid">
 <div className="form-group">
-              <label className="form-label">{"Applicant Full Name"} *</label>
+              <label className="form-label">{"Applicant Full Name"}<Req field="applicant_name" /></label>
               <input
                 type="text"
                 name="applicant_name"
                 value={formData.applicant_name}
                 onChange={handleChange}
-                className="form-input"
+                className={invalid('applicant_name', 'form-input')}
                 placeholder="Hal. Juan Dela Cruz"
               />
             </div>
 <div className="form-group">
-              <label className="form-label">{"Age"}</label>
+              <label className="form-label">{"Age"}<Req field="applicant_age" /></label>
               <input
                 type="number"
                 name="applicant_age"
                 value={formData.applicant_age}
                 onChange={handleChange}
-                className="form-input"
+                className={invalid('applicant_age', 'form-input')}
               />
             </div>
 <div className="form-group">
-              <label className="form-label">Date of birth</label>
-              <input type="date" name="birth_date" value={formData.birth_date} onChange={handleChange} className="form-input" />
+              <label className="form-label">Date of birth<Req field="birth_date" /></label>
+              <input type="date" name="birth_date" value={formData.birth_date} onChange={handleChange} className={invalid('birth_date', 'form-input')} />
             </div>
 <div className="form-group">
-              <label className="form-label">Sex</label>
-              <select name="sex" value={formData.sex} onChange={handleChange} className="form-select">
+              <label className="form-label">Sex<Req field="sex" /></label>
+              <select name="sex" value={formData.sex} onChange={handleChange} className={invalid('sex', 'form-select')}>
                 <option value="">Select</option>
                 <option value="Female">Female</option>
                 <option value="Male">Male</option>
@@ -473,13 +511,14 @@ export default function OfficialApplicationView({
               </select>
             </div>
 <div className="form-group">
-              <label className="form-label">{"Civil Status"}</label>
+              <label className="form-label">{"Civil Status"}<Req field="civil_status" /></label>
               <select
                 name="civil_status"
                 value={formData.civil_status}
                 onChange={handleChange}
-                className="form-select"
+                className={invalid('civil_status', 'form-select')}
               >
+                <option value="">Select</option>
                 <option value="Kasal (Married)">Kasal (Married)</option>
                 <option value="Walang Asawa (Single)">Walang Asawa (Single)</option>
                 <option value="Biyudo/Biyuda (Widowed)">Biyudo / Biyuda</option>
@@ -487,13 +526,13 @@ export default function OfficialApplicationView({
               </select>
             </div>
 <div className="form-group">
-              <label className="form-label">{"Contact Number"}</label>
+              <label className="form-label">{"Contact Number"}<Req field="contact_number" /></label>
               <input
                 type="text"
                 name="contact_number"
                 value={formData.contact_number}
                 onChange={handleChange}
-                className="form-input"
+                className={invalid('contact_number', 'form-input')}
                 placeholder="0917-000-0000"
               />
             </div>
@@ -504,13 +543,14 @@ export default function OfficialApplicationView({
             <h3 className="app-section-title"><span>3</span>{"Identification"}</h3>
             <div className="app-grid">
 <div className="form-group">
-              <label className="form-label">{"Valid ID Type"}</label>
+              <label className="form-label">{"Valid ID Type"}<Req field="valid_id_type" /></label>
               <select
                 name="valid_id_type"
                 value={formData.valid_id_type}
                 onChange={handleChange}
-                className="form-select"
+                className={invalid('valid_id_type', 'form-select')}
               >
+                <option value="">Select ID type</option>
                 <option value="Philippine National ID (PhilSys)">PhilSys National ID</option>
                 <option value="Senior Citizen ID">Senior Citizen ID</option>
                 <option value="Barangay Certificate of Indigency">Barangay Certificate / ID</option>
@@ -520,13 +560,13 @@ export default function OfficialApplicationView({
               </select>
             </div>
 <div className="form-group">
-              <label className="form-label">{"ID Number"}</label>
+              <label className="form-label">{"ID Number"}<Req field="valid_id_number" /></label>
               <input
                 type="text"
                 name="valid_id_number"
                 value={formData.valid_id_number}
                 onChange={handleChange}
-                className="form-input"
+                className={invalid('valid_id_number', 'form-input')}
                 placeholder="Hal. 1234-5678-9012"
               />
             </div>
@@ -554,6 +594,7 @@ export default function OfficialApplicationView({
               }}
               includeStreet={true}
               required={true}
+              invalidFields={['province', 'city_municipality', 'barangay'].filter(isMissing).map((f) => ({ province: 'province', city_municipality: 'cityMunicipality', barangay: 'barangay' }[f]))}
             />
           </section>
 
@@ -561,8 +602,8 @@ export default function OfficialApplicationView({
             <h3 className="app-section-title"><span>5</span>{"Household"}</h3>
             <div className="app-grid">
 <div className="form-group">
-              <label className="form-label">Household members *</label>
-              <input type="number" min="1" name="household_members_count" value={formData.household_members_count} onChange={handleChange} className="form-input" />
+              <label className="form-label">Household members<Req field="household_members_count" /></label>
+              <input type="number" min="1" name="household_members_count" value={formData.household_members_count} onChange={handleChange} className={invalid('household_members_count', 'form-input')} />
             </div>
 <div className="form-group">
                 <label className="form-label">{"Spouse name"}</label>
@@ -572,7 +613,7 @@ export default function OfficialApplicationView({
                   value={formData.spouse_name}
                   onChange={handleChange}
                   className="form-input"
-                  placeholder={formData.civil_status.includes('Single') ? 'N/A' : "Spouse name"}
+                  placeholder={(formData.civil_status || '').includes('Single') ? 'N/A' : "Spouse name"}
                 />
               </div>
 <div className="form-group">
@@ -583,7 +624,7 @@ export default function OfficialApplicationView({
                   value={formData.children_count}
                   onChange={handleChange}
                   className="form-input"
-                  placeholder={formData.civil_status.includes('Single') ? 'N/A' : '0'}
+                  placeholder={(formData.civil_status || '').includes('Single') ? 'N/A' : '0'}
                 />
               </div>
 <div className="form-group">
@@ -607,55 +648,55 @@ export default function OfficialApplicationView({
             <h3 className="app-section-title"><span>6</span>{"Disaster and damage"}</h3>
             <div className="app-grid">
 <div className="form-group">
-              <label className="form-label">{"Disaster Event"}</label>
+              <label className="form-label">{"Disaster Event"}<Req field="disaster_type" /></label>
               <input
                 type="text"
                 name="disaster_type"
                 value={formData.disaster_type}
                 onChange={handleChange}
-                className="form-input"
+                className={invalid('disaster_type', 'form-input')}
               />
             </div>
 <div className="form-group">
-              <label className="form-label">{"Incident Date"}</label>
+              <label className="form-label">{"Incident Date"}<Req field="incident_date" /></label>
               <input
                 type="date"
                 name="incident_date"
                 value={formData.incident_date}
                 onChange={handleChange}
-                className="form-input"
+                className={invalid('incident_date', 'form-input')}
               />
             </div>
 <div className="form-group">
-              <label className="form-label">{"Estimated Damage (₱)"}</label>
+              <label className="form-label">{"Estimated Damage (₱)"}<Req field="estimated_damage_php" /></label>
               <input
                 type="number"
                 name="estimated_damage_php"
                 value={formData.estimated_damage_php}
                 onChange={handleChange}
-                className="form-input"
+                className={invalid('estimated_damage_php', 'form-input')}
               />
             </div>
 <div className="form-group">
-              <label className="form-label">{"Requested Amount of Aid (₱)"}</label>
+              <label className="form-label">{"Requested Amount of Aid (₱)"}<Req field="requested_amount_php" /></label>
               <input
                 type="number"
                 name="requested_amount_php"
                 value={formData.requested_amount_php}
                 onChange={handleChange}
-                className="form-input"
+                className={invalid('requested_amount_php', 'form-input')}
               />
             </div>
             </div>
             <div className="app-stack">
 <div className="form-group">
-            <label className="form-label">{"Damage Summary"}</label>
+            <label className="form-label">{"Damage Summary"}<Req field="damage_summary" /></label>
             <textarea
               name="damage_summary"
               rows={3}
               value={formData.damage_summary}
               onChange={handleChange}
-              className="form-textarea"
+              className={invalid('damage_summary', 'form-textarea')}
             />
           </div>
 <div className="form-group">
@@ -673,7 +714,7 @@ export default function OfficialApplicationView({
 
           {hasAgriculturalProgram && (
             <section className="app-section">
-              <h3 className="app-section-title"><span>7</span>{"Farm / fishery details"}</h3>
+              <h3 className="app-section-title"><span>7</span>{"Farm / fishery details (optional)"}</h3>
               <p className="field-help">{"Only for farmers or fisherfolk applying to an agricultural or crop-insurance program."}</p>
               <div className="app-grid">
                 <div className="form-group">
@@ -812,13 +853,13 @@ export default function OfficialApplicationView({
                   </tr>
                   <tr>
                     <th>{"Civil Status"}</th>
-                    <td>{formData.civil_status}</td>
+                    <td>{formData.civil_status || '____________'}</td>
                     <th>Birth date / sex</th>
                     <td>{formData.birth_date || 'N/A'}{formData.sex ? ` • ${formData.sex}` : ''}</td>
                   </tr>
                   <tr>
                     <th>Uri ng Valid ID</th>
-                    <td>{formData.valid_id_type}</td>
+                    <td>{formData.valid_id_type || '____________'}</td>
                     <th>Telepono</th>
                     <td>{formData.contact_number || 'N/A'}</td>
                   </tr>

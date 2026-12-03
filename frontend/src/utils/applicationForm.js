@@ -72,7 +72,7 @@ export function createApplicationFormData(initialData, user) {
       applicant.civilStatus,
       applicant.civil_status,
       profile.civilStatus,
-      'Kasal (Married)'
+      ''
     ),
     contact_number: firstValue(
       applicant.contactNumber,
@@ -83,8 +83,8 @@ export function createApplicationFormData(initialData, user) {
     valid_id_type: firstValue(
       applicant.validIdType,
       applicant.valid_id_type,
-      profile.validIdType || 'Philippine National ID (PhilSys)',
-      'Philippine National ID (PhilSys)'
+      profile.validIdType,
+      ''
     ),
     valid_id_number: firstValue(
       applicant.idNumber,
@@ -144,14 +144,14 @@ export function createApplicationFormData(initialData, user) {
       applicant.spouseName,
       applicant.spouse_name,
       profile.spouseName,
-      'N/A'
+      ''
     ),
     // A saved profile stores this as a number (0 is valid), but the form and server use text.
     children_count: String(firstValue(
       applicant.childrenCount,
       applicant.children_count,
       profile.childrenCount,
-      '0'
+      ''
     )),
     disaster_type: firstValue(
       applicant.disasterType,
@@ -367,11 +367,7 @@ export function getApplicationAutofillValues(application) {
 
 // What a field holds before anyone has filled it in; these count as "empty" for automatic fill.
 const FORM_DEFAULTS = {
-  civil_status: 'Kasal (Married)',
-  valid_id_type: 'Philippine National ID (PhilSys)',
-  household_members_count: 1,
-  spouse_name: 'N/A',
-  children_count: '0'
+  household_members_count: 1
 };
 
 function isUnfilled(field, value) {
@@ -401,4 +397,87 @@ export function applyApplicationAutofill(formData, values, { onlyUnfilled = fals
     previous.applicant_age = formData.applicant_age;
   }
   return { next, changed, previous };
+}
+
+// ---------- Completeness: which sections still need an answer ----------
+// Only the fields listed here can make a section "incomplete". Everything else on the form
+// (street, spouse, children, occupation, beneficiary category, farm and representative
+// details, ...) is optional and always counts as answered.
+export const APPLICATION_REQUIRED_FIELDS = {
+  program: [],
+  applicant: [
+    { field: 'applicant_name', label: 'Applicant name' },
+    { field: 'birth_date', label: 'Date of birth', alsoAccept: 'applicant_age' },
+    { field: 'sex', label: 'Sex' },
+    { field: 'civil_status', label: 'Civil status' },
+    { field: 'contact_number', label: 'Contact number' }
+  ],
+  identification: [
+    { field: 'valid_id_type', label: 'ID type' },
+    { field: 'valid_id_number', label: 'ID number' }
+  ],
+  address: [
+    { field: 'province', label: 'Province' },
+    { field: 'city_municipality', label: 'City / municipality' },
+    { field: 'barangay', label: 'Barangay' }
+  ],
+  household: [
+    { field: 'household_members_count', label: 'Household members', positiveNumber: true }
+  ],
+  damage: [
+    { field: 'disaster_type', label: 'Disaster event' },
+    { field: 'incident_date', label: 'Incident date' },
+    { field: 'estimated_damage_php', label: 'Estimated damage', positiveNumber: true },
+    { field: 'requested_amount_php', label: 'Requested amount', positiveNumber: true },
+    { field: 'damage_summary', label: 'Damage summary' }
+  ]
+};
+
+function isAnswered(formData, { field, alsoAccept, positiveNumber }) {
+  const has = (key) => {
+    const value = formData?.[key];
+    if (value == null) return false;
+    if (positiveNumber) return Number(value) > 0;
+    return String(value).trim() !== '';
+  };
+  return has(field) || (alsoAccept ? has(alsoAccept) : false);
+}
+
+// Returns the required fields still empty: `fields` (a Set of field names, used to mark inputs),
+// `missing` (labels per section) and the `total`.
+export function getApplicationCompleteness(formData, programTitle = '') {
+  const missing = {};
+  const fields = new Set();
+  let total = 0;
+  for (const [section, rules] of Object.entries(APPLICATION_REQUIRED_FIELDS)) {
+    const empty = rules.filter((rule) => !isAnswered(formData, rule));
+    missing[section] = empty.map(({ label }) => label);
+    for (const rule of empty) {
+      fields.add(rule.field);
+      if (rule.alsoAccept) fields.add(rule.alsoAccept);
+    }
+    total += empty.length;
+  }
+  if (!String(programTitle || '').trim()) {
+    missing.program = ['Aid program'];
+    fields.add('program');
+    total += 1;
+  }
+  return { missing, fields, total };
+}
+
+// Tag for a saved application: "Submitted" once it was downloaded/shared/printed, otherwise
+// "Complete" or "Unfinished" depending on whether every required field has an answer.
+export function getApplicationCompletionTag(application) {
+  const status = String(application?.status || '').trim().toUpperCase();
+  if (status === 'UNDER_REVIEW' || status === 'APPROVED') {
+    return { label: status.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()), tone: 'agency' };
+  }
+  if (status === 'SUBMITTED') return { label: 'Submitted', tone: 'complete' };
+  const programs = Array.isArray(application?.applied_subsidies) ? application.applied_subsidies : [];
+  const program = programs.find((item) => typeof item === 'string' && item.trim()) || '';
+  const { total } = getApplicationCompleteness(application || {}, program);
+  return total === 0
+    ? { label: 'Complete', tone: 'complete' }
+    : { label: 'Unfinished', tone: 'unfinished' };
 }
