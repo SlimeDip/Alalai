@@ -413,7 +413,6 @@ export default function OfficialApplicationView({
             )}
             {casesLoading && <p className="field-help">{"Loading your recovery cases…"}</p>}
             {casesError && <p role="alert" className="field-help">{casesError}</p>}
-            {!isAccountUser && <p className="field-help">{"Sign in to choose from your saved recovery cases. You may continue without linking a case."}</p>}
           </div>
           </section>
 
