@@ -474,6 +474,10 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onOpenLogin={dashboardProps.onOpenLogin}
+              onOpenAidOptions={() => {
+                setActiveTab('subsidies');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
           )}
 

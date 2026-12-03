@@ -12,9 +12,13 @@ export default function Footer({ onNavigate }) {
     <footer className="site-footer no-print">
       <div className="site-footer-grid">
         <div className="site-footer-brand">
-          <BrandLogo variant="icon" />
-          <strong>Alalai</strong>
-          <p>Prepare. Apply. Recover.</p>
+          <div className="site-footer-brand-lockup">
+            <BrandLogo variant="wordmark" />
+          </div>
+          <p className="site-footer-tagline">Prepare. Apply. Recover.</p>
+          <p className="site-footer-description">
+            Helping individuals and households organize their disaster recovery journey.
+          </p>
         </div>
         <nav aria-label="Footer" className="site-footer-col">
           <h2>Explore</h2>
@@ -22,14 +26,23 @@ export default function Footer({ onNavigate }) {
             <button type="button" key={l.id} onClick={() => onNavigate(l.id)}>{l.label}</button>
           ))}
         </nav>
-        <div className="site-footer-col">
-          <h2>In an emergency</h2>
-          <p>National Emergency Hotline: <strong>911</strong></p>
-          <p>Philippine Red Cross: <strong>143</strong></p>
+        <div className="site-footer-col site-footer-about">
+          <h2>About</h2>
+          <p>
+            Alalai helps people document disaster-related losses, explore possible assistance, and
+            prepare application materials. Agencies make all assistance decisions.
+          </p>
+        </div>
+        <div className="site-footer-col site-footer-privacy">
+          <h2>Privacy &amp; Legal</h2>
+          <span className="site-footer-placeholder">Privacy Policy</span>
+          <span className="site-footer-placeholder">Terms of Use</span>
+          <span className="site-footer-placeholder">Data Protection</span>
         </div>
       </div>
       <div className="site-footer-legal">
-        <span>© {new Date().getFullYear()} Alalai. Independent and not affiliated with any government agency.</span>
+        <span>© {new Date().getFullYear()} Alalai. All rights reserved.</span>
+        <p>Agencies make all assistance decisions. Alalai is not affiliated with any government agency.</p>
       </div>
     </footer>
   );

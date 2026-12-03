@@ -5,6 +5,7 @@ import {
   ChevronRight,
   FileText,
   HandCoins,
+  Info,
   Package,
   PlusCircle,
   RefreshCw,
@@ -263,15 +264,8 @@ export default function RecoveryDashboard({
   return (
     <section className="recovery-dashboard">
       <header className="dash-header">
-        <div>
-          <h1>Recovery Dashboard</h1>
-          {canViewCases && view.state === 'ready' && (
-            <p className="dash-sub">
-              {recoveryCase ? '' : 'Nothing saved yet — start with a damage assessment.'}
-            </p>
-          )}
-        </div>
-        {canViewCases && view.state === 'ready' && (
+        <h1>Recovery Dashboard</h1>
+        {canViewCases && view.state === 'ready' && focus && (
           <button type="button" className="btn btn-secondary btn-sm" onClick={refresh} disabled={loading}>
             <RefreshCw size={14} aria-hidden /> {loading ? 'Refreshing…' : 'Refresh'}
           </button>
@@ -312,17 +306,66 @@ export default function RecoveryDashboard({
           )}
 
           {!focus && (
-            <section className="modern-card dash-welcome">
-              <h2>Start your recovery case</h2>
-              <p>Tell us what was damaged. We'll estimate repair costs, match you to relief programs and prepare your application.</p>
-              <ol className="dash-welcome-steps">
-                <li><span>1</span> Assess the damage</li>
-                <li><span>2</span> See matching aid programs</li>
-                <li><span>3</span> Apply and track what you receive</li>
+            <section className="modern-card dash-welcome" aria-labelledby="dash-welcome-title">
+              <div className="dash-welcome-intro">
+                <p className="dash-welcome-eyebrow">A step-by-step way forward</p>
+                <h2 id="dash-welcome-title">Let&apos;s get you started.</h2>
+                <p className="dash-welcome-description">
+                  Start with what happened. Alalai can help you assess damage, explore programs that may fit,
+                  and organize your next steps.
+                </p>
+              </div>
+
+              <ol className="dash-welcome-steps" aria-label="Your recovery journey">
+                <li className="dash-welcome-step">
+                  <span className="dash-welcome-step-number" aria-hidden="true">1</span>
+                  <div className="dash-welcome-step-copy">
+                    <h3>Assess the damage</h3>
+                    <p>Describe what happened and document your losses.</p>
+                  </div>
+                </li>
+                <li className="dash-welcome-step">
+                  <span className="dash-welcome-step-number" aria-hidden="true">2</span>
+                  <div className="dash-welcome-step-copy">
+                    <h3>See matching aid programs</h3>
+                    <p>Explore programs that may fit your situation.</p>
+                  </div>
+                </li>
+                <li className="dash-welcome-step">
+                  <span className="dash-welcome-step-number" aria-hidden="true">3</span>
+                  <div className="dash-welcome-step-copy">
+                    <h3>Apply and track what you receive</h3>
+                    <p>Prepare applications and keep track of support.</p>
+                  </div>
+                </li>
               </ol>
-              <button type="button" className="btn btn-primary" onClick={onStartCase}>
-                <PlusCircle size={16} aria-hidden /> Start damage assessment
-              </button>
+
+              <p className="dash-welcome-disclaimer">
+                <Info size={18} aria-hidden="true" />
+                <span>Agencies make all assistance decisions. Alalai is not affiliated with any government agency.</span>
+              </p>
+
+              <div className="dash-welcome-actions">
+                <button type="button" className="btn btn-primary dash-welcome-primary" onClick={onStartCase}>
+                  <PlusCircle size={18} aria-hidden="true" /> Start damage assessment
+                </button>
+                <button type="button" className="btn btn-secondary dash-welcome-secondary" onClick={onOpenLogin}>
+                  Sign In
+                </button>
+                <button type="button" className="dash-welcome-browse" onClick={onOpenAidOptions}>
+                  Browse aid options <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+
+              <p className="dash-welcome-reassurance">
+                About 5 minutes <span aria-hidden="true">·</span> No account needed to begin
+                <span aria-hidden="true">·</span> Your answers are submitted when you run the assessment.
+              </p>
+
+              <p className="dash-welcome-dashboard-summary">
+                After your assessment, you&apos;ll see a damage summary, repair cost estimate, matched aid programs,
+                a documents checklist, and key deadlines.
+              </p>
             </section>
           )}
 

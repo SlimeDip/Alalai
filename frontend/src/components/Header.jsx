@@ -62,6 +62,12 @@ export default function Header({
 
   return (
     <header className="no-print">
+      <div className="emergency-strip" role="note" aria-label="Emergency contact numbers">
+        <span className="emergency-strip-label">In an emergency:</span>
+        <a href="tel:911" aria-label="Call the National Emergency Hotline at 911">911</a>
+        <span aria-hidden="true">·</span>
+        <a href="tel:143" aria-label="Call the Philippine Red Cross at 143">Philippine Red Cross 143</a>
+      </div>
       <nav className="modern-navbar">
         <div
           className="brand-block"
@@ -86,6 +92,7 @@ export default function Header({
               key={item.id}
               type="button"
               className={`navbar-link ${activeTab === item.id ? 'active' : ''}`}
+              aria-current={activeTab === item.id ? 'page' : undefined}
               onClick={() => handleNavClick(item.id)}
             >
               {item.label}
@@ -98,6 +105,7 @@ export default function Header({
               onClick={() => setMoreMenuOpen(!moreMenuOpen)}
               aria-expanded={moreMenuOpen}
               aria-haspopup="menu"
+              aria-current={secondaryTabActive ? 'page' : undefined}
             >
               {"More"}
               <ChevronDown size={15} aria-hidden="true" />
@@ -162,7 +170,9 @@ export default function Header({
             type="button"
             className="mobile-menu-toggle"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            aria-label="Menu"
+            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-navigation-drawer"
           >
             <Menu size={20} />
           </button>
@@ -171,7 +181,7 @@ export default function Header({
 
       {mobileMenuOpen && (
         <div className="mobile-drawer-overlay" style={{ display: 'block' }} onClick={() => setMobileMenuOpen(false)}>
-          <div className="mobile-drawer" onClick={(e) => e.stopPropagation()}>
+          <div className="mobile-drawer" id="mobile-navigation-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-drawer-top">
               <div className="brand-logo"><BrandLogo /></div>
               <button type="button" onClick={() => setMobileMenuOpen(false)} className="icon-btn" aria-label="Close menu">
@@ -184,6 +194,7 @@ export default function Header({
                   key={item.id}
                   type="button"
                   className={`navbar-link ${activeTab === item.id ? 'active' : ''}`}
+                  aria-current={activeTab === item.id ? 'page' : undefined}
                   onClick={() => handleNavClick(item.id)}
                 >
                   {item.label}
