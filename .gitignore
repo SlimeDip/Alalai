@@ -8,6 +8,7 @@
 .env.*
 !.env.example
 !.env.*.example
+alalai-6ecc9-firebase-adminsdk-fbsvc-47b2c58f89.json
 
 # Local databases and SQLite sidecars
 *.db

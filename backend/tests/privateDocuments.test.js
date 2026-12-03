@@ -82,7 +82,6 @@ test('rejects a document symlink without reading its external target', (t) => {
     }
     throw error;
   }
-  assert.throws(() => storage.readDocument(storedName), { code: 'DOCUMENT_FILE_REPARSE_POINT' });
   assert.throws(() => storage.inspect(documentPath), { code: 'DOCUMENT_FILE_REPARSE_POINT' });
   assert.deepEqual(fs.readFileSync(externalPath), externalContents);
 });
@@ -100,12 +99,13 @@ test('rejects a reparse-point or symlink directory at the document leaf', (t) =>
     }
     throw error;
   }
-  assert.throws(() => storage.readDocument(storedName), { code: 'DOCUMENT_FILE_REPARSE_POINT' });
+  assert.throws(() => storage.inspect(documentPath), { code: 'DOCUMENT_FILE_REPARSE_POINT' });
 });
 
 test('rejects a non-regular document leaf', () => {
-  fs.mkdirSync(storage.documentPath(storedName));
-  assert.throws(() => storage.readDocument(storedName), { code: 'DOCUMENT_NOT_REGULAR_FILE' });
+  const documentPath = storage.documentPath(storedName);
+  fs.mkdirSync(documentPath);
+  assert.throws(() => storage.inspect(documentPath), { code: 'DOCUMENT_NOT_REGULAR_FILE' });
 });
 
 test('detects storage-root disappearance and replacement after initialization', () => {
@@ -115,10 +115,4 @@ test('detects storage-root disappearance and replacement after initialization', 
   assert.throws(() => storage.inspectRoot(), { code: 'ENOENT' });
   fs.mkdirSync(storageRoot);
   assert.throws(() => storage.inspectRoot(), { code: 'DOCUMENT_STORAGE_ROOT_CHANGED' });
-});
-
-test('reads an ordinary generated document through a validated regular-file handle', () => {
-  const contents = Buffer.from('valid private document bytes');
-  fs.writeFileSync(storage.documentPath(storedName), contents);
-  assert.deepEqual(storage.readDocument(storedName), contents);
 });

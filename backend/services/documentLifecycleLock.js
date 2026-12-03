@@ -52,31 +52,6 @@ export function ensureLifecycleLockDatabase(root) {
   validatePrivateStorageFilePermissions(lockPath);
 }
 
-export function validateLifecycleLockDatabase(root) {
-  const { realpath } = validatePrivateStorageRoot(root);
-  const lockPath = path.join(realpath, lockDatabaseName);
-  try {
-    validateLockFile(lockPath);
-    validatePrivateStorageFilePermissions(lockPath);
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      const missingError = new Error('Document lifecycle lock database is missing; explicitly provision private storage before starting the backend.');
-      missingError.code = 'DOCUMENT_LIFECYCLE_LOCK_MISSING';
-      throw missingError;
-    }
-    throw error;
-  }
-  const database = new Database(lockPath, { readonly: true, fileMustExist: true });
-  try {
-    if (database.pragma('journal_mode', { simple: true }).toLowerCase() !== 'delete') {
-      throw new Error('Document lifecycle lock database must use SQLite DELETE journal mode.');
-    }
-    database.prepare('SELECT lock_id FROM lifecycle_lock WHERE lock_id = 1').get();
-  } finally {
-    database.close();
-  }
-}
-
 export function acquireDocumentLifecycleLock({ root, mode, create = false }) {
   if (mode !== 'shared' && mode !== 'exclusive') {
     throw new TypeError('Document lifecycle lock mode must be shared or exclusive.');

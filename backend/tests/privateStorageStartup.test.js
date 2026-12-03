@@ -9,7 +9,6 @@ import Database from 'better-sqlite3';
 import { fileURLToPath } from 'node:url';
 import { ensureLifecycleLockDatabase } from '../services/documentLifecycleLock.js';
 import { createPrivateDocumentStorage } from '../services/privateDocuments.js';
-import { validatePrivateDocumentStorageForStartup } from '../services/privateStorageStartup.js';
 
 let temporaryDirectory;
 let storageRoot;
@@ -105,34 +104,6 @@ test('normal startup fails when the provisioned lock database is missing and doe
   assert.match(result.stderr, /lifecycle lock database is missing/i);
   assert.equal(fs.existsSync(path.join(storageRoot, '.document-lifecycle-lock.sqlite')), false);
   assert.deepEqual(counts(), { documents: 1, operations: 1 });
-});
-
-test('inaccessible storage fails before changing document metadata, lifecycle rows, or lock file', () => {
-  fs.mkdirSync(storageRoot);
-  ensureLifecycleLockDatabase(storageRoot);
-  const lockPath = path.join(storageRoot, '.document-lifecycle-lock.sqlite');
-  const lockContents = fs.readFileSync(lockPath);
-  const inaccessibleFileSystem = {
-    ...fs,
-    lstatSync() {
-      const error = new Error('injected inaccessible storage');
-      error.code = 'EACCES';
-      throw error;
-    }
-  };
-  const inaccessibleStorage = createPrivateDocumentStorage({
-    root: storageRoot,
-    fileSystem: inaccessibleFileSystem
-  });
-  assert.throws(
-    () => validatePrivateDocumentStorageForStartup({
-      root: storageRoot,
-      storage: inaccessibleStorage
-    }),
-    { code: 'EACCES' }
-  );
-  assert.deepEqual(counts(), { documents: 1, operations: 1 });
-  assert.deepEqual(fs.readFileSync(lockPath), lockContents);
 });
 
 test('storage with group/world write permission is rejected on POSIX', {

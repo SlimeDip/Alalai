@@ -199,46 +199,6 @@ export function createPrivateDocumentStorage({
       validateRoot();
       validatePrivateStoragePermissions(resolvedRoot);
     },
-    readDocument(storedName) {
-      const filepath = documentPath(storedName);
-      const before = inspectRegularFile(filepath);
-      const noFollow = fileSystem.constants.O_NOFOLLOW || 0;
-      const nonBlocking = fileSystem.constants.O_NONBLOCK || 0;
-      let descriptor;
-      try {
-        descriptor = fileSystem.openSync(
-          filepath,
-          fileSystem.constants.O_RDONLY | noFollow | nonBlocking
-        );
-        const opened = fileSystem.fstatSync(descriptor);
-        if (!opened.isFile() || !sameFileIdentity(identity(before), identity(opened))) {
-          throw storageError('Private document changed while it was being opened.', 'DOCUMENT_FILE_CHANGED');
-        }
-        const leafAfterOpen = inspectRegularFile(filepath);
-        if (!sameFileIdentity(identity(opened), identity(leafAfterOpen))) {
-          throw storageError('Private document changed while it was being opened.', 'DOCUMENT_FILE_CHANGED');
-        }
-        const buffer = fileSystem.readFileSync(descriptor);
-        const afterRead = fileSystem.fstatSync(descriptor);
-        if (
-          !afterRead.isFile()
-          || !sameFileIdentity(identity(opened), identity(afterRead))
-          || opened.size !== afterRead.size
-          || opened.mtimeMs !== afterRead.mtimeMs
-          || opened.ctimeMs !== afterRead.ctimeMs
-        ) {
-          throw storageError('Private document changed while it was being read.', 'DOCUMENT_FILE_CHANGED');
-        }
-        const leafAfterRead = inspectRegularFile(filepath);
-        if (!sameFileIdentity(identity(afterRead), identity(leafAfterRead))) {
-          throw storageError('Private document path changed while it was being read.', 'DOCUMENT_FILE_CHANGED');
-        }
-        validateRoot();
-        return buffer;
-      } finally {
-        if (descriptor !== undefined) fileSystem.closeSync(descriptor);
-      }
-    },
     inspectRoot() {
       validateRoot();
       return fileSystem.lstatSync(resolvedRoot);
@@ -303,4 +263,3 @@ export function createPrivateDocumentStorage({
 }
 
 export const privateDocumentStorage = createPrivateDocumentStorage();
-export const documentPath = (storedName) => privateDocumentStorage.documentPath(storedName);
