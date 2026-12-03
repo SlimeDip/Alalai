@@ -266,23 +266,10 @@ export default function RecoveryDashboard({
           <h1>Recovery Dashboard</h1>
           {canViewCases && view.state === 'ready' && (
             <p className="dash-sub">
-              {recoveryCase ? 'Where you are, and what to do next.' : 'Nothing saved yet — start with a damage assessment.'}
+              {recoveryCase ? '' : 'Nothing saved yet — start with a damage assessment.'}
             </p>
           )}
         </div>
-        {canViewCases && (
-          <div className="dash-header-actions">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm dash-refresh"
-              onClick={refresh}
-              disabled={loading}
-              aria-label="Refresh dashboard"
-            >
-              <RefreshCw size={14} className={loading ? 'dash-spin' : ''} aria-hidden /> Refresh
-            </button>
-          </div>
-        )}
       </header>
 
       {!canViewCases && (
