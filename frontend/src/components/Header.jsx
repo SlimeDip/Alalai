@@ -52,7 +52,7 @@ export default function Header({
   ];
 
   const secondaryNavItems = [
-    { id: 'cases', label: "Recovery Cases" },
+    { id: 'cases', label: "My Case" },
     { id: 'saved', label: "Saved Applications" },
     { id: 'aid', label: "Aid Ledger" }
   ];

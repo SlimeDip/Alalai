@@ -401,9 +401,11 @@ function CaseDetail({
 
   return (
     <article className="modern-card recovery-case-detail">
-      <button type="button" className="btn btn-secondary btn-sm recovery-case-back" onClick={onBack}>
-        <ArrowLeft size={14} /> Back to cases
-      </button>
+      {onBack && (
+        <button type="button" className="btn btn-secondary btn-sm recovery-case-back" onClick={onBack}>
+          <ArrowLeft size={14} /> Back to cases
+        </button>
+      )}
 
       <header className="recovery-case-head">
         <div>
@@ -684,7 +686,10 @@ export default function RecoveryCaseWorkspace({
     () => getRecoveryCaseListView({ cases, loading: loading && cases.length === 0, error }),
     [cases, loading, error]
   );
-  const selectedCase = cases.find((item) => item.case_id === selectedCaseId);
+  // Most people have one case, so it opens directly with no list to pick from.
+  const isSingleCase = cases.length === 1;
+  const selectedCase = cases.find((item) => item.case_id === selectedCaseId)
+    || (isSingleCase ? cases[0] : undefined);
 
   const renameCase = (caseId, name) => setCaseNames(saveCaseName(caseId, name));
 
@@ -727,11 +732,11 @@ export default function RecoveryCaseWorkspace({
     <div className="recovery-case-workspace">
       <div className="modern-card-header recovery-case-workspace-header">
         <div>
-          <h1 className="card-heading-lg" style={{ marginBottom: 0 }}>Recovery Cases</h1>
+          <h1 className="card-heading-lg" style={{ marginBottom: 0 }}>{isSingleCase ? 'My Recovery Case' : 'Recovery Cases'}</h1>
         </div>
         <div className="recovery-case-actions">
-          <button type="button" className="btn btn-primary btn-sm" onClick={onStartAssessment}>
-            Start New Case <ArrowRight size={14} />
+          <button type="button" className={`btn ${isSingleCase ? 'btn-secondary' : 'btn-primary'} btn-sm`} onClick={onStartAssessment}>
+            {isSingleCase ? 'Report another incident' : 'Start New Case'} <ArrowRight size={14} />
           </button>
         </div>
       </div>
@@ -758,7 +763,7 @@ export default function RecoveryCaseWorkspace({
       )}
 
       {listView.state === 'list' && (
-        <div className={`recovery-case-workspace-grid${selectedCase ? ' has-selection' : ''}`}>
+        <div className={`recovery-case-workspace-grid${selectedCase ? ' has-selection' : ''}${isSingleCase ? ' is-single' : ''}`}>
           <section className="modern-card recovery-case-list-panel" aria-label="Your Recovery Cases">
             <div className="recovery-case-list-heading">
               <h2>Saved cases</h2>
@@ -798,7 +803,7 @@ export default function RecoveryCaseWorkspace({
               applications={applications}
               applicationsLoading={applicationsLoading}
               applicationsError={applicationsError}
-              onBack={() => setSelectedCaseId('')}
+              onBack={isSingleCase ? undefined : () => setSelectedCaseId('')}
               onPrepareApplication={onPrepareApplication}
               onApplyToProgram={onApplyToProgram}
               onOpenApplication={onOpenApplication}

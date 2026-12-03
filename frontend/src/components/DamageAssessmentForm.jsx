@@ -159,7 +159,7 @@ function ProgramDetailsDialog({ program, view, onClose, onChoose }) {
   );
 }
 
-export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyForApplication, onViewReliefOptions }) {
+export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyForApplication, onViewReliefOptions, onViewDashboard }) {
   const [currentStep, setCurrentStep] = useState(1);
   const [detailsProgram, setDetailsProgram] = useState(null);
   const [detailsView, setDetailsView] = useState('match');
@@ -641,8 +641,8 @@ export default function DamageAssessmentForm({ user, csrfToken, onSelectSubsidyF
                 <button type="button" className="btn btn-secondary" onClick={onViewReliefOptions}>
                   {"Browse all aid options"}
                 </button>
-                <button type="button" className="btn btn-primary" onClick={startAnotherAssessment}>
-                  {"New assessment"}
+                <button type="button" className="btn btn-primary" onClick={onViewDashboard}>
+                  {"View next steps"}
                 </button>
               </div>
             </footer>

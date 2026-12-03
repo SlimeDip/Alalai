@@ -205,6 +205,15 @@ export default function App() {
     onOpenLogin: () => { setAuthModalMode('signin'); setAuthModalOpen(true); },
     onOpenCases: (caseId) => handleNavigateToCaseWorkflow('cases', caseId),
     onPrepareApplication: handleDashboardPrepareApplication,
+    onApplyToProgram: (recoveryCase, program) => {
+      setSelectedApplicationData({
+        ...createCaseProgramApplicationContext(recoveryCase, program),
+        returnTab: 'dashboard'
+      });
+      setApplicationFormVersion((version) => version + 1);
+      setActiveTab('application');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
     onOpenApplication: handleDashboardOpenApplication,
     onOpenAidOptions: () => setActiveTab('subsidies'),
     onOpenSaved: () => setActiveTab('saved'),
@@ -248,6 +257,10 @@ export default function App() {
               csrfToken={csrfToken}
               onSelectSubsidyForApplication={handleSelectSubsidyForApplication}
               onViewReliefOptions={() => setActiveTab('subsidies')}
+              onViewDashboard={() => {
+                setActiveTab('dashboard');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
           </div>
 
