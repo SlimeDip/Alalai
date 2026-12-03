@@ -8,7 +8,7 @@ import {
   Search,
   Printer
 } from 'lucide-react';
-import { fetchAccountApplications } from '../utils/applicationStorage';
+import { fetchAccountApplications, readSavedApplications } from '../utils/applicationStorage';
 import { fetchAidLedger } from '../utils/aidApi';
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
 import {
@@ -64,9 +64,10 @@ export default function RecoveryDashboard({
   const [error, setError] = useState('');
   const [refreshVersion, setRefreshVersion] = useState(0);
   const isAccountUser = Boolean(user && !user.isGuest);
+  const canViewCases = Boolean(user?.id);
 
   useEffect(() => {
-    if (!isAccountUser) {
+    if (!canViewCases) {
       setData(null);
       setError('');
       setLoading(false);
@@ -81,8 +82,8 @@ export default function RecoveryDashboard({
       try {
         const [cases, applications, aidResult] = await Promise.all([
           fetchOwnedRecoveryCases(),
-          fetchAccountApplications(),
-          fetchAidLedger()
+          isAccountUser ? fetchAccountApplications() : Promise.resolve(readSavedApplications()),
+          isAccountUser ? fetchAidLedger() : Promise.resolve({ summary: {} })
         ]);
         const summary = summarizeRecoveryDashboard({
           cases,
@@ -99,7 +100,7 @@ export default function RecoveryDashboard({
 
     loadDashboard();
     return () => { active = false; };
-  }, [isAccountUser, refreshVersion]);
+  }, [canViewCases, isAccountUser, refreshVersion]);
 
   const view = getRecoveryDashboardView({ loading, error, data });
 
@@ -109,19 +110,19 @@ export default function RecoveryDashboard({
         <h1>{"Recovery Dashboard"}</h1>
       </header>
 
-      {!isAccountUser && (
+      {!canViewCases && (
         <div className="modern-card guest-dashboard-notice">
-          <p className="card-subheading">{"Sign in to see your saved cases. Guest assessments can't be viewed here."}</p>
+          <p className="card-subheading">{"Your guest session is starting. You can view saved cases here once it’s ready."}</p>
           <button type="button" className="btn btn-secondary" onClick={onStartCase}>
             {"Start New Case"} <ArrowRight size={15} />
           </button>
         </div>
       )}
 
-      {isAccountUser && view.state === 'loading' && (
+      {canViewCases && view.state === 'loading' && (
         <div role="status" className="modern-card">{"Loading your recovery overview…"}</div>
       )}
-      {isAccountUser && view.state === 'error' && (
+      {canViewCases && view.state === 'error' && (
         <div role="alert" className="modern-card recovery-dashboard-error">
           <p>{"The recovery overview could not be loaded."}</p>
           <button
@@ -134,7 +135,7 @@ export default function RecoveryDashboard({
         </div>
       )}
 
-      {isAccountUser && view.state === 'ready' && (
+      {canViewCases && view.state === 'ready' && (
         <>
           {view.refreshError && (
             <div role="alert" className="modern-card recovery-dashboard-error">
@@ -176,21 +177,23 @@ export default function RecoveryDashboard({
               </button>
             </DashboardMetric>
 
-            <DashboardMetric title={"Assistance recorded as received"} icon={HandCoins}>
-              <p className="recovery-dashboard-assistance-label">{"Recorded cash assistance (self-reported)"}</p>
-              <p className="recovery-dashboard-total">
-                {data.cashTotal == null ? "Unavailable" : peso(data.cashTotal)}
-              </p>
-              <p className="recovery-dashboard-assistance-label">
-                {"In-kind entries recorded"}: {data.inKindCount == null ? "Unavailable" : data.inKindCount}
-              </p>
-              {data.inKindEstimatedValue != null && (
-                <p>{"Estimated in-kind value (self-reported)"}: {peso(data.inKindEstimatedValue)}</p>
-              )}
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenAidLedger()}>
-                {"Open aid ledger"}
-              </button>
-            </DashboardMetric>
+            {isAccountUser && (
+              <DashboardMetric title={"Assistance recorded as received"} icon={HandCoins}>
+                <p className="recovery-dashboard-assistance-label">{"Recorded cash assistance (self-reported)"}</p>
+                <p className="recovery-dashboard-total">
+                  {data.cashTotal == null ? "Unavailable" : peso(data.cashTotal)}
+                </p>
+                <p className="recovery-dashboard-assistance-label">
+                  {"In-kind entries recorded"}: {data.inKindCount == null ? "Unavailable" : data.inKindCount}
+                </p>
+                {data.inKindEstimatedValue != null && (
+                  <p>{"Estimated in-kind value (self-reported)"}: {peso(data.inKindEstimatedValue)}</p>
+                )}
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenAidLedger()}>
+                  {"Open aid ledger"}
+                </button>
+              </DashboardMetric>
+            )}
 
           </div>
 
@@ -205,7 +208,7 @@ export default function RecoveryDashboard({
           <button type="button" className="dash-quick" onClick={onOpenAidOptions}>
             <Search size={22} aria-hidden /><strong>{"Find aid"}</strong><span>{"Browse programs"}</span>
           </button>
-          <button type="button" className="dash-quick" onClick={isAccountUser ? onOpenSaved : onOpenLogin}>
+          <button type="button" className="dash-quick" onClick={onOpenSaved}>
             <Printer size={22} aria-hidden /><strong>{"Applications"}</strong><span>{"Print or review"}</span>
           </button>
           <button type="button" className="dash-quick" onClick={isAccountUser ? () => onOpenAidLedger() : onOpenLogin}>

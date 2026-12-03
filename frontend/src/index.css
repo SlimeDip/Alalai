@@ -1900,10 +1900,6 @@ body {
 
 .recovery-case-facts > div {
   min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--slate-100);
-  border-radius: var(--radius-md);
-  background: var(--slate-50);
 }
 
 .recovery-case-facts dt {
@@ -1916,7 +1912,7 @@ body {
 .recovery-case-facts dd {
   margin: 0;
   color: var(--slate-900);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -2644,6 +2640,18 @@ html.dark .auth-sheet .auth-section { background: #292929; border-color: #404040
 .recovery-case-workspace-header { margin-bottom: 0; }
 .recovery-case-workspace-header .card-subheading { margin-top: 6px; }
 
+.modern-card.recovery-case-guest-note {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.modern-card.recovery-case-guest-note > .card-subheading { margin: 0; }
+.modern-card.recovery-case-guest-note > .btn { flex: 0 0 auto; margin: 0; }
+
 .recovery-case-list-heading { margin-bottom: 14px; }
 
 .recovery-case-detail {
@@ -2676,6 +2684,7 @@ html.dark .auth-sheet .auth-section { background: #292929; border-color: #404040
 @media (max-width: 640px) {
   .recovery-case-guest,
   .recovery-case-empty { gap: 12px; }
+  .modern-card.recovery-case-guest-note { flex-wrap: wrap; padding: 10px 12px; }
   .recovery-case-empty { padding-top: 28px; padding-bottom: 28px; }
   .recovery-case-workspace-header .recovery-case-actions { width: 100%; }
   .recovery-case-workspace-header .recovery-case-actions .btn { flex: 1; width: auto; }
