@@ -31,7 +31,7 @@ function isValidDate(value) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-export function validateSubsidyCatalog(records) {
+function validateSubsidyCatalog(records) {
   if (!Array.isArray(records)) {
     throw new TypeError('Catalog must contain an array.');
   }
@@ -112,7 +112,7 @@ export function ensureSubsidyCatalogStatusColumn(db) {
   }
 }
 
-export function synchronizeSubsidyCatalog(db, records) {
+function synchronizeSubsidyCatalog(db, records) {
   const validatedRecords = validateSubsidyCatalog(records);
 
   return db.transaction((items) => {

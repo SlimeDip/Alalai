@@ -23,7 +23,7 @@ export function isGeminiConfigured() {
   return Boolean(getGeminiClient());
 }
 
-export function validateGeminiAnalysisResult(result) {
+function validateGeminiAnalysisResult(result) {
   const validSeverityLevels = ['Low', 'Moderate', 'Severe', 'Catastrophic'];
   const isStringArray = (value) => Array.isArray(value)
     && value.every((entry) => typeof entry === 'string');

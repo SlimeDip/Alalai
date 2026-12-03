@@ -11,7 +11,7 @@ import { attachSubsidyEligibility } from './subsidyMatcher.js';
 import { getSubsidyCatalog } from './subsidyCatalog.js';
 
 // Keep ids in sync with MANUAL_CHECK_KEYS in the frontend DamageAssessmentForm.
-export const MANUAL_CHECK_DEFINITIONS = Object.freeze({
+const MANUAL_CHECK_DEFINITIONS = Object.freeze({
   roof: {
     label: 'Roof and upper structure',
     category: 'structural_roofing',
@@ -56,13 +56,13 @@ export const MANUAL_CHECK_DEFINITIONS = Object.freeze({
   }
 });
 
-export const MANUAL_DAMAGE_LEVELS = Object.freeze({
+const MANUAL_DAMAGE_LEVELS = Object.freeze({
   minor: { label: 'Minor', multiplier: 0.5 },
   major: { label: 'Major', multiplier: 1 },
   destroyed: { label: 'Destroyed / total loss', multiplier: 1.5 }
 });
 
-export const MANUAL_IMPACT_FLAGS = Object.freeze({
+const MANUAL_IMPACT_FLAGS = Object.freeze({
   uninhabitable: { label: 'Home cannot be lived in right now', points: 15 },
   evacuated: { label: 'Household had to evacuate', points: 10 },
   injury: { label: 'Someone in the household was injured', points: 10 }
@@ -70,7 +70,7 @@ export const MANUAL_IMPACT_FLAGS = Object.freeze({
 
 // Typical repair/replacement cost range (PHP) per item and damage level, used for the
 // auto-calculated estimate. Keep in sync with AUTO_COST_TABLE in the frontend ManualChecklist.
-export const MANUAL_AUTO_COSTS = Object.freeze({
+const MANUAL_AUTO_COSTS = Object.freeze({
   roof: { minor: [3000, 10000], major: [15000, 50000], destroyed: [50000, 150000] },
   walls: { minor: [2000, 8000], major: [10000, 40000], destroyed: [40000, 120000] },
   flood: { minor: [2000, 6000], major: [8000, 25000], destroyed: [25000, 80000] },
@@ -79,7 +79,7 @@ export const MANUAL_AUTO_COSTS = Object.freeze({
   medical: { minor: [1000, 5000], major: [5000, 20000], destroyed: [20000, 60000] }
 });
 
-export function autoEstimateRange(items) {
+function autoEstimateRange(items) {
   return items.reduce(
     (total, item) => {
       const [min, max] = MANUAL_AUTO_COSTS[item.id][item.level];
@@ -89,10 +89,10 @@ export function autoEstimateRange(items) {
   );
 }
 
-export const MANUAL_MAX_CUSTOM_AMOUNT = 10_000_000;
-export const MANUAL_MAX_NOTE_LENGTH = 300;
+const MANUAL_MAX_CUSTOM_AMOUNT = 10_000_000;
+const MANUAL_MAX_NOTE_LENGTH = 300;
 
-export const MANUAL_COST_TIERS = Object.freeze({
+const MANUAL_COST_TIERS = Object.freeze({
   under15: { label: 'Under ₱15,000', min: 1000, max: 15000, score: 6 },
   '15to40': { label: '₱15,000 to ₱40,000', min: 15000, max: 40000, score: 14 },
   '40to100': { label: '₱40,000 to ₱100,000', min: 40000, max: 100000, score: 26 },

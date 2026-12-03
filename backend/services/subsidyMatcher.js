@@ -426,7 +426,7 @@ function evaluateProgram(analysis, disasterType, program) {
   };
 }
 
-export function evaluateSubsidies(analysis, disasterType, programs) {
+function evaluateSubsidies(analysis, disasterType, programs) {
   if (!analysis || typeof analysis !== 'object' || Array.isArray(analysis)) {
     throw new TypeError('A valid assessment analysis is required to match subsidies.');
   }

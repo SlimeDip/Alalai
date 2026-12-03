@@ -413,15 +413,6 @@ router.get('/:id', requireAuthenticatedUser, (req, res) => {
   }
 });
 
-function recoveryDocumentCount(caseId) {
-  const table = db.prepare(
-    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'recovery_documents'"
-  ).get();
-  if (!table) return 0;
-  return db.prepare('SELECT COUNT(*) AS total FROM recovery_documents WHERE case_id = ?')
-    .get(caseId).total;
-}
-
 function caseDeletionImpact(caseId, userId) {
   const count = (sql) => db.prepare(sql).get(caseId, userId).total;
   return {
@@ -432,8 +423,7 @@ function caseDeletionImpact(caseId, userId) {
     aid_records: count('SELECT COUNT(*) AS total FROM aid_ledger WHERE case_id = ? AND user_id = ?'),
     linked_applications: count(
       'SELECT COUNT(*) AS total FROM applications WHERE case_id = ? AND user_id = ?'
-    ),
-    documents: recoveryDocumentCount(caseId)
+    )
   };
 }
 
@@ -460,13 +450,6 @@ router.delete('/:id', requireAuthenticatedUser, (req, res) => {
       .get(req.params.id, req.user.user_id);
     if (!row) {
       return res.status(404).json({ success: false, error: 'Recovery case not found.' });
-    }
-
-    if (recoveryDocumentCount(row.case_id) > 0) {
-      return res.status(409).json({
-        success: false,
-        error: 'This case has uploaded documents. Remove them before deleting the case.'
-      });
     }
 
     const impact = db.transaction(() => {
