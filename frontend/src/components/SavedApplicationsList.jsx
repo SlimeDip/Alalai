@@ -4,7 +4,6 @@ import {
   Archive,
   Trash2,
   Eye,
-  MapPin,
   Pencil,
   Check,
   X,
@@ -22,6 +21,18 @@ import {
   getApplicationProgram,
   APPLICATION_NAME_MAX_LENGTH
 } from '../utils/applicationStorage';
+
+const isFilled = (value) => {
+  const text = String(value ?? '').trim();
+  return text !== '' && text.toLowerCase() !== 'unspecified' && text.toLowerCase() !== 'guest';
+};
+
+function getRecordDetails(item) {
+  const place = [item.barangay, item.city_municipality, item.province].filter(isFilled).join(', ');
+  return [item.incident_date, isFilled(item.applicant_name) ? item.applicant_name : '', place, item.disaster_type]
+    .filter(isFilled)
+    .join(' · ');
+}
 
 export default function SavedApplicationsList({
   onSelectApplication,

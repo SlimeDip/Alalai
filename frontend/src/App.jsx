@@ -303,7 +303,7 @@ export default function App() {
       body: JSON.stringify(profile)
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) throw new Error(result.error || 'Unable to update profile.');
+    if (!response.ok || !result.success) throw new Error(friendlyMessage(result.error, 'Unable to update profile.'));
     setUser(result.data);
   };
 
@@ -411,6 +411,15 @@ export default function App() {
     onOpenLogin: () => { setAuthModalMode('signin'); setAuthModalOpen(true); },
     onOpenCases: (caseId) => handleNavigateToCaseWorkflow('cases', caseId),
     onPrepareApplication: handleDashboardPrepareApplication,
+    onApplyToProgram: (recoveryCase, program) => {
+      setSelectedApplicationData({
+        ...createCaseProgramApplicationContext(recoveryCase, program),
+        returnTab: 'dashboard'
+      });
+      setApplicationFormVersion((version) => version + 1);
+      setActiveTab('application');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
     onOpenApplication: handleDashboardOpenApplication,
     onOpenAidOptions: () => setActiveTab('subsidies'),
     onOpenSaved: () => setActiveTab('saved'),
@@ -458,6 +467,10 @@ export default function App() {
               user={user}
               onSelectSubsidyForApplication={handleSelectSubsidyForApplication}
               onViewReliefOptions={() => setActiveTab('subsidies')}
+              onViewDashboard={() => {
+                setActiveTab('dashboard');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
           </div>
 

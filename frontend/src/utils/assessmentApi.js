@@ -31,7 +31,7 @@ export async function runDamageAssessment(formPayload) {
     return payload.data;
   }
 
-  const error = new Error(payload.error || 'The damage assessment could not be completed.');
+  const error = new Error(friendlyMessage(payload.error, 'The damage assessment could not be completed.'));
   error.code = payload.code || 'ASSESSMENT_FAILED';
   error.firebaseCode = payload.firebaseCode;
   error.stage = payload.stage;
@@ -48,7 +48,7 @@ export async function fetchOwnedRecoveryCases() {
     const response = await apiFetch(`/api/assessments?limit=100&page=${page}`);
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.success) {
-      throw new Error(result.error || 'Unable to load recovery cases.');
+      throw new Error(friendlyMessage(result.error, 'Unable to load recovery cases.'));
     }
     cases.push(...(result.data || []));
     totalPages = result.pagination?.totalPages || 1;
@@ -66,7 +66,7 @@ async function caseRequest(path, options = {}) {
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || !result.success) {
-    throw new Error(result.error || 'Unable to complete the request for this recovery case.');
+    throw new Error(friendlyMessage(result.error, 'Unable to complete the request for this recovery case.'));
   }
   return result;
 }

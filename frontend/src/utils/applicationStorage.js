@@ -34,13 +34,40 @@ export function normalizeApplicationName(name) {
   return String(name ?? '').trim().slice(0, APPLICATION_NAME_MAX_LENGTH);
 }
 
-// A saved application is shown by its custom name when it has one, otherwise by its reference number.
+// Short form of a program name: the text in brackets, e.g. "Emergency Shelter Assistance (ESA)" -> "ESA".
+// Without brackets, a leading all-caps word is used ("PCIC Crop Insurance" -> "PCIC"), otherwise the initials.
+export function getProgramAcronym(program) {
+  const name = String(program ?? '').trim();
+  if (!name) return '';
+  const bracketed = name.match(/\(([^)]+)\)\s*$/);
+  if (bracketed && bracketed[1].trim()) return bracketed[1].trim();
+  const words = name.split(/[\s/-]+/).filter(Boolean);
+  if (/^[A-Z]{2,}$/.test(words[0])) return words[0];
+  const skip = new Set(['of', 'for', 'and', 'the', 'to', 'in', 'on', 'a', 'an']);
+  const initials = words
+    .filter((word) => !skip.has(word.toLowerCase()))
+    .map((word) => word[0].toUpperCase())
+    .join('');
+  return initials || name;
+}
+
+// Name of the recovery case an application belongs to: the custom case name if one was set, else the disaster type.
+function getApplicationCaseName(application) {
+  const names = getCaseNames();
+  return String(names[application?.case_id] || application?.disaster_type || '').trim();
+}
+
+// A saved application is shown by its custom name when it has one, otherwise as
+// "{Recovery case name} - {Program acronym} Application".
 export function getApplicationTitle(application) {
-  const program = getApplicationProgram(application);
-  return normalizeApplicationName(application?.application_name)
-    || (program ? `${program} application` : '')
-    || application?.reference_number
-    || 'Untitled application';
+  const custom = normalizeApplicationName(application?.application_name);
+  if (custom) return custom;
+  const acronym = getProgramAcronym(getApplicationProgram(application));
+  if (acronym) {
+    const caseName = getApplicationCaseName(application);
+    return normalizeApplicationName(caseName ? `${caseName} - ${acronym} Application` : `${acronym} Application`);
+  }
+  return application?.reference_number || 'Untitled application';
 }
 
 // The aid program an application is for (applications are filed for one program).
@@ -77,7 +104,7 @@ async function request(path, options = {}) {
     throw new Error('The server returned an invalid response.');
   }
   if (!response.ok || !result.success) {
-    throw new Error(result.error || 'Unable to access saved applications.');
+    throw new Error(friendlyMessage(result.error, 'Unable to access saved applications.'));
   }
   return result;
 }

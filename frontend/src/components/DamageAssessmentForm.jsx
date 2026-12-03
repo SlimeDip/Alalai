@@ -20,7 +20,8 @@ import {
   CloudFog,
   ImagePlus,
   ExternalLink,
-  X
+  X,
+  ChevronDown
 } from 'lucide-react';
 import { runDamageAssessment } from '../utils/assessmentApi';
 import { getAssessmentEligibilityModel, getCatalogProgramPresentation } from '../utils/subsidyPresentation';
@@ -39,6 +40,20 @@ const DISASTERS = [
   { value: 'Drought', icon: Sun, title: 'Drought', description: 'Dry spell hurting crops or water' },
 ];
 
+function StatusTag({ program }) {
+  return (
+    <span className={`status-tag status-tag--${program.outcomeClass}`}>
+      <span className="status-tag-dot" aria-hidden />
+      {SCREENING_OUTCOME_LABELS[program.outcomeKey] || 'Status unavailable'}
+    </span>
+  );
+}
+
+function agencyShort(agency = '') {
+  const match = String(agency || '').match(/\(([^)]+)\)/);
+  return match ? match[1] : (agency || 'Program');
+}
+
 const SCREENING_OUTCOME_LABELS = {
   potentialMatch: 'Potential match',
   needsMoreInformation: 'Needs more info',
@@ -49,18 +64,20 @@ function ProgramDetailsDialog({ program, view, onClose, onChoose }) {
   const closeRef = useRef(null);
   const info = getCatalogProgramPresentation(program);
   const description = stripPlanningEstimate(info.description || info.purpose);
-  const isInfoView = view === 'info';
-  const sections = (isInfoView
-    ? [
-      ['Requirements', info.requirements],
-      ['How to apply', info.applicationSteps]
-    ]
-    : [
+  const showInfo = view !== 'match';
+  const showMatch = view !== 'info';
+  const isInfoView = showInfo;
+  const sections = [
+    ...(showMatch ? [
       ['Why it appeared in screening', program.reasons],
       ['Information to review or provide', program.missingInformation],
       ['Conditions and limitations', program.restrictions]
-    ]
-  ).filter(([, items]) => items.length > 0);
+    ] : []),
+    ...(showInfo ? [
+      ['Requirements', info.requirements],
+      ['How to apply', info.applicationSteps]
+    ] : [])
+  ].filter(([, items]) => Array.isArray(items) && items.length > 0);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -89,11 +106,12 @@ function ProgramDetailsDialog({ program, view, onClose, onChoose }) {
       >
         <div className="program-dialog-head">
           <div className="program-dialog-heading">
-            <span className={`subsidy-outcome subsidy-outcome--${program.outcomeClass}`}>
-              {SCREENING_OUTCOME_LABELS[program.outcomeKey] || 'Status unavailable'}
-            </span>
+            <div className="program-dialog-tags">
+              <span className="catalog-agency">{agencyShort(info.agency || program.agency)}</span>
+              <StatusTag program={program} />
+            </div>
             <h2 id="program-dialog-title">{program.title || 'Program title unavailable'}</h2>
-            {isInfoView && info.agency && <span className="field-help">{info.agency}</span>}
+            {(info.agency || program.agency) && <span className="program-dialog-agency">{info.agency || program.agency}</span>}
           </div>
           <button
             type="button"
@@ -107,30 +125,28 @@ function ProgramDetailsDialog({ program, view, onClose, onChoose }) {
         </div>
 
         <div className="program-dialog-body">
-          {sections.length === 0 && !(isInfoView && description) && <p className="field-help">No details were returned for this program.</p>}
-          {isInfoView && description && (
-            <div className="program-dialog-section">
-              <h3>About this program</h3>
-              <p className="program-dialog-text">{description}</p>
-            </div>
+          {sections.length === 0 && !description && <p className="field-help">No details were returned for this program.</p>}
+          {showInfo && description && (
+            <p className="program-dialog-text program-dialog-about">{description}</p>
           )}
-          {sections.map(([label, items]) => (
-            <div key={label} className="program-dialog-section">
-              <h3>{label}</h3>
-              <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
-            </div>
+          {sections.map(([label, items], index) => (
+            <details key={label} className="program-dialog-section" open={index === 0}>
+              <summary>
+                <span>{label}</span>
+                <span className="program-dialog-count">{items.length}</span>
+                <ChevronDown size={16} className="program-dialog-chevron" aria-hidden />
+              </summary>
+              <ul>{items.map((item, i) => <li key={i}>{item}</li>)}</ul>
+            </details>
           ))}
-          {isInfoView && info.sourceUrl && (
-            <div className="program-dialog-section">
-              <a href={info.sourceUrl} target="_blank" rel="noopener noreferrer" className="program-dialog-source">
-                Open program source or agency website <ExternalLink size={14} />
-              </a>
-              {info.lastReviewedOn && <p className="field-help">Last reviewed on {info.lastReviewedOn}</p>}
-            </div>
-          )}
         </div>
 
         <div className="program-dialog-actions">
+          {showInfo && info.sourceUrl && (
+            <a href={info.sourceUrl} target="_blank" rel="noopener noreferrer" className="program-dialog-source">
+              Program website <ExternalLink size={14} />
+            </a>
+          )}
           <button type="button" className="btn btn-secondary" onClick={onClose}>{"Close"}</button>
           {program.outcomeKey !== 'noCurrentMatch' && (
             <button type="button" className="btn btn-primary" onClick={onChoose}>
@@ -632,8 +648,8 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
                 <button type="button" className="btn btn-secondary" onClick={onViewReliefOptions}>
                   {"Browse all aid options"}
                 </button>
-                <button type="button" className="btn btn-primary" onClick={startAnotherAssessment}>
-                  {"New assessment"}
+                <button type="button" className="btn btn-primary" onClick={onViewDashboard}>
+                  {"View next steps"}
                 </button>
               </div>
             </footer>
@@ -644,67 +660,57 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             {eligibility.state === 'empty' ? (
               <p className="field-help">{"No program screening results are available for this assessment."}</p>
             ) : (
-              <div className="subsidy-grid">
-                {eligibility.programs.map((sub, index) => (
-                  <article
-                    key={sub.id || `${sub.title || 'program'}-${index}`}
-                    className={`subsidy-card subsidy-screening-card subsidy-screening-card--${sub.outcomeClass}`}
-                  >
-                    <div className="program-card-body">
-                      <div className="program-card-top">
-                        <span className={`subsidy-outcome subsidy-outcome--${sub.outcomeClass}`}>
-                          {SCREENING_OUTCOME_LABELS[sub.outcomeKey] || 'Status unavailable'}
-                        </span>
-                        <span className="program-card-amount">
+              <div className="subsidy-grid match-grid">
+                {eligibility.programs.map((sub, index) => {
+                  const canChoose = sub.outcomeKey !== 'noCurrentMatch';
+                  return (
+                    <article
+                      key={sub.id || `${sub.title || 'program'}-${index}`}
+                      className="subsidy-card catalog-card match-card"
+                    >
+                      <div className="catalog-card-top">
+                        <span className="catalog-agency" title={sub.agency}>{agencyShort(sub.agency)}</span>
+                        <span className="catalog-amount">
                           {Number(sub.amount_display) > 0
                             ? `₱${Number(sub.amount_display).toLocaleString()}`
                             : "Amount varies"}
                         </span>
                       </div>
-                      <h4 className="program-card-title">
-                        {sub.title || "Program title unavailable"}
-                      </h4>
+                      <h4 className="catalog-title">{sub.title || "Program title unavailable"}</h4>
                       {sub.short_description && (
-                        <p className="program-card-desc">{stripPlanningEstimate(sub.short_description)}</p>
+                        <p className="catalog-purpose">{stripPlanningEstimate(sub.short_description)}</p>
                       )}
-                      <button
-                        type="button"
-                        className="program-card-more-btn"
-                        aria-haspopup="dialog"
-                        onClick={() => { setDetailsView('match'); setDetailsProgram(sub); }}
-                      >
-                        {"See why it matched and what to prepare"}
-                      </button>
-                    </div>
-                    <div className={`program-card-actions${sub.outcomeKey === 'noCurrentMatch' ? ' program-card-actions--info-only' : ''}`}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary program-card-info-btn"
-                        aria-haspopup="dialog"
-                        onClick={() => { setDetailsView('info'); setDetailsProgram(sub); }}
-                      >
-                        {"More info"}
-                      </button>
-                      {sub.outcomeKey !== 'noCurrentMatch' && (
+                      <StatusTag program={sub} />
+                      <div className="catalog-actions">
                         <button
                           type="button"
-                          className="btn btn-primary program-card-cta"
-                          onClick={() =>
-                            onSelectSubsidyForApplication({
-                              subsidy: sub,
-                              assessment: result,
-                              applicant: formData,
-                              returnTab: 'assessment'
-                            })
-                          }
+                          className="btn btn-secondary btn-sm"
+                          aria-haspopup="dialog"
+                          onClick={() => { setDetailsView('details'); setDetailsProgram(sub); }}
                         >
-                          {"Choose This Program"}
-                          <ArrowRight size={15} />
+                          {"Details"}
                         </button>
-                      )}
-                    </div>
-                  </article>
-                ))}
+                        {canChoose && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() =>
+                              onSelectSubsidyForApplication({
+                                subsidy: sub,
+                                assessment: result,
+                                applicant: formData,
+                                returnTab: 'assessment'
+                              })
+                            }
+                          >
+                            {"Choose"}
+                            <ArrowRight size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </div>
