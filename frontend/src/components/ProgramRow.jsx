@@ -1,5 +1,4 @@
-import { ChevronDown, ExternalLink, FileText, Send } from 'lucide-react';
-import { getApplicationTitle } from '../utils/applicationStorage';
+import { ChevronDown, ChevronRight, ExternalLink, FileText, Send } from 'lucide-react';
 import { getCatalogProgramPresentation } from '../utils/subsidyPresentation';
 
 const SCREENING_OUTCOME_LABELS = {
@@ -18,7 +17,8 @@ export default function ProgramRow({
   onToggle,
   existingApplication,
   onApply,
-  onOpenApplication
+  onOpenApplication,
+  onOpenDetails
 }) {
   const catalog = getCatalogProgramPresentation(program);
   const detailsId = `case-program-${program.id || program.program_id || program.title}`.replace(/\s+/g, '-');
@@ -28,6 +28,8 @@ export default function ProgramRow({
     ['Conditions and limitations', program.restrictions]
   ];
   const maxAmount = Number(program.max_amount_php);
+  // When onOpenDetails is given, the row opens a popup instead of expanding in place.
+  const usesPopup = typeof onOpenDetails === 'function';
   const canApply = typeof program.title === 'string' && program.title.trim().length > 0;
 
   return (
@@ -36,9 +38,10 @@ export default function ProgramRow({
         <button
           type="button"
           className="recovery-case-program-toggle"
-          aria-expanded={expanded}
-          aria-controls={detailsId}
-          onClick={onToggle}
+          {...(usesPopup
+            ? { 'aria-haspopup': 'dialog' }
+            : { 'aria-expanded': expanded, 'aria-controls': detailsId })}
+          onClick={usesPopup ? () => onOpenDetails(program) : onToggle}
         >
           <span className="recovery-case-program-summary">
             <span className="recovery-case-program-name-group">
@@ -48,7 +51,9 @@ export default function ProgramRow({
               )}
             </span>
           </span>
-          <ChevronDown size={18} aria-hidden className={expanded ? 'is-expanded' : ''} />
+          {usesPopup
+            ? <ChevronRight size={18} aria-hidden />
+            : <ChevronDown size={18} aria-hidden className={expanded ? 'is-expanded' : ''} />}
         </button>
 
         <div className="case-program-actions">
@@ -82,13 +87,9 @@ export default function ProgramRow({
             </button>
           )}
         </div>
-        {existingApplication && (
-          <p className="case-program-existing">
-            Application saved: {getApplicationTitle(existingApplication)}
-          </p>
-        )}
       </div>
 
+      {!usesPopup && (
       <div id={detailsId} className="recovery-case-program-details" hidden={!expanded}>
         <div className="recovery-case-screening-details">
           {sections.filter(([, items]) => items.length > 0).map(([label, items]) => (
@@ -125,6 +126,7 @@ export default function ProgramRow({
           </a>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   Edit3,
   Eye,
   Download,
+  Printer,
   ArrowLeft,
 } from 'lucide-react';
 import {
@@ -14,9 +15,9 @@ import {
   removeBrowserApplication,
   fetchAccountApplications,
   readSavedApplications,
-  getApplicationProgram,
-  getApplicationTitle
+  getApplicationProgram
 } from '../utils/applicationStorage';
+import { buildPdfFilename, createApplicationPdf, shareOrDownloadPdf } from '../utils/applicationPdf';
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
 import { fetchSubsidyCatalog } from '../utils/subsidyApi';
 import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
@@ -41,6 +42,7 @@ export default function OfficialApplicationView({
 }) {
   const [activeView, setActiveView] = useState('editor'); // 'editor' | 'preview'
   const [previewScale, setPreviewScale] = useState(1);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [formData, setFormData] = useState(() => createApplicationFormData(initialData, user));
 
   const [saving, setSaving] = useState(false);
@@ -55,10 +57,8 @@ export default function OfficialApplicationView({
   // Fields the user typed into themselves; case auto-fill never overwrites these.
   const editedFieldsRef = useRef(new Set());
   const isAccountUser = Boolean(user && !user.isGuest);
-  // Earlier saved applications that can supply personal details for this one.
+  // Earlier saved applications that can supply personal details for this one (same case only).
   const [savedApplications, setSavedApplications] = useState([]);
-  const [autofillSourceId, setAutofillSourceId] = useState('');
-  const [autofillResult, setAutofillResult] = useState(null); // { count, previous } after a fill
 
   useEffect(() => {
     let active = true;
@@ -69,44 +69,35 @@ export default function OfficialApplicationView({
     return () => { active = false; };
   }, [isAccountUser, user]);
 
-  const autofillSources = useMemo(
-    () => savedApplications.filter((application) => (
-      application.id !== formData.id && Object.keys(getApplicationAutofillValues(application)).length > 0
-    )),
-    [savedApplications, formData.id]
-  );
-  const autofillSource = autofillSources[0] || null;
+  // Only an application under the same recovery case can supply details; newest first.
+  const autofillSource = useMemo(() => {
+    if (!formData.case_id) return null;
+    return savedApplications.find((application) => (
+      application.id !== formData.id
+      && application.case_id === formData.case_id
+      && Object.keys(getApplicationAutofillValues(application)).length > 0
+    )) || null;
+  }, [savedApplications, formData.id, formData.case_id]);
 
-  // `onlyUnfilled` is for the automatic pass; choosing a different application replaces the values.
-  const fillFrom = (application, { onlyUnfilled }) => {
-    const { next, changed, previous } = applyApplicationAutofill(
-      formData,
-      getApplicationAutofillValues(application),
-      { onlyUnfilled }
-    );
-    setFormData(next);
-    setAutofillResult({
-      count: changed.length,
-      previous,
-      fields: changed.map(({ field }) => field),
-      sourceTitle: getApplicationTitle(application)
-    });
-  };
-
-  // A brand-new application starts out filled in from the most recent saved one.
-  const autoFilledRef = useRef(false);
+  // A new application is filled in automatically from the latest one saved under the same case.
+  // Only personal details are copied (never damage or amount), and anything already filled in
+  // or typed by the person is kept.
+  const autoFilledCaseRef = useRef('');
   useEffect(() => {
-    if (autoFilledRef.current || formData.id || initialData?.fullRecord || !autofillSources.length) return;
-    autoFilledRef.current = true;
-    fillFrom(autofillSources[0], { onlyUnfilled: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autofillSources]);
-
-  const handleUndoAutofill = () => {
-    if (!autofillResult) return;
-    setFormData((current) => ({ ...current, ...autofillResult.previous }));
-    setAutofillResult(null);
-  };
+    if (formData.id || initialData?.fullRecord) return;
+    const caseId = formData.case_id;
+    if (!caseId || !autofillSource || autoFilledCaseRef.current === caseId) return;
+    autoFilledCaseRef.current = caseId;
+    const values = Object.fromEntries(
+      Object.entries(getApplicationAutofillValues(autofillSource))
+        .filter(([field]) => !editedFieldsRef.current.has(field))
+    );
+    setFormData((current) => (
+      current.case_id === caseId
+        ? applyApplicationAutofill(current, values, { onlyUnfilled: true }).next
+        : current
+    ));
+  }, [autofillSource, formData.case_id, formData.id, initialData]);
 
   useEffect(() => {
     if (activeView !== 'preview') {
@@ -238,14 +229,40 @@ export default function OfficialApplicationView({
     }));
   };
 
-  const openPdfView = () => {
+  const handlePrint = () => {
     if (!selectedProgram) {
       setSaveError(PROGRAM_REQUIRED_MESSAGE);
       setActiveView('editor');
       return;
     }
+    setSaveError('');
     setActiveView('preview');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    // Let the preview render before the print dialog captures the page.
+    setTimeout(() => window.print(), 200);
+  };
+
+  const handleSavePdf = async () => {
+    if (!selectedProgram) {
+      setSaveError(PROGRAM_REQUIRED_MESSAGE);
+      setActiveView('editor');
+      return;
+    }
+    setSaveError('');
+    setSaveSuccess('');
+    setPdfBusy(true);
+    try {
+      const form = previewWrapperRef.current?.querySelector('.official-form-container');
+      const blob = await createApplicationPdf(form);
+      const filename = buildPdfFilename(formData, selectedProgram);
+      const result = await shareOrDownloadPdf(blob, filename, `${selectedProgram} application`);
+      if (result === 'shared') setSaveSuccess('PDF ready to share.');
+      if (result === 'downloaded') setSaveSuccess(`PDF downloaded: ${filename}`);
+    } catch (error) {
+      console.error('PDF export failed', error);
+      setSaveError('We could not create the PDF. Use Print and choose "Save as PDF" instead.');
+    } finally {
+      setPdfBusy(false);
+    }
   };
 
   const handleSaveToDatabase = async () => {
@@ -342,13 +359,23 @@ export default function OfficialApplicationView({
 
             <button
               type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handlePrint}
+              title={"Print (A4)"}
+            >
+              <Printer size={14} /> {"Print"}
+            </button>
+            <button
+              type="button"
               className="btn-pill-dark"
               style={{ fontSize: 13, padding: '8px 18px' }}
-              onClick={openPdfView}
-              title={"Print / Save as PDF (A4)"}
+              onClick={handleSavePdf}
+              disabled={pdfBusy}
+              aria-busy={pdfBusy}
+              title={"Download or share this application as a PDF"}
             >
               <Download size={14} />
-              {"Print / Save as PDF (A4)"}
+              {pdfBusy ? "Creating PDF…" : "Save / Share PDF"}
             </button>
           </div>
         </div>
@@ -368,43 +395,6 @@ export default function OfficialApplicationView({
 
       {activeView === 'editor' && (
         <div className="application-editor no-print">
-          {autofillSource && (
-            <section className="application-autofill" aria-label="Details from a saved application">
-              <div className="application-autofill-text">
-                <strong>Details from a saved application</strong>
-                <p role="status">
-                  {autofillResult
-                    ? (autofillResult.count > 0
-                      ? `Filled ${autofillResult.count} field${autofillResult.count === 1 ? '' : 's'} from "${autofillResult.sourceTitle}". Check them before saving. `
-                      : `Nothing to add from "${autofillResult.sourceTitle}"; your details are already filled in. `)
-                    : 'Reuse your name, address, ID and household details from an earlier application. '}
-                  {autofillResult?.count > 0 && (
-                    <button type="button" className="dash-link" onClick={handleUndoAutofill}>Undo</button>
-                  )}
-                </p>
-              </div>
-              {autofillSources.length > 1 && (
-                <div className="application-autofill-actions">
-                  <select
-                    className="form-select"
-                    aria-label="Copy details from a different saved application"
-                    value={autofillSourceId || autofillSources[0].id}
-                    onChange={(event) => {
-                      const chosen = autofillSources.find((application) => application.id === event.target.value);
-                      setAutofillSourceId(event.target.value);
-                      if (chosen) fillFrom(chosen, { onlyUnfilled: false });
-                    }}
-                  >
-                    {autofillSources.map((application) => (
-                      <option key={application.id} value={application.id}>
-                        {[getApplicationTitle(application), application.applicant_name].filter(Boolean).join(' — ')}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </section>
-          )}
           <section className="app-section">
             <h3 className="app-section-title"><span>1</span>{"Aid program"}</h3>
             <div className="form-group">

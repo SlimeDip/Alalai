@@ -1,4 +1,4 @@
-import { Component, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -29,9 +29,10 @@ import {
 } from '../utils/recoveryDashboard';
 import { getCaseTitle } from '../utils/caseNames';
 import { getCaseLocation, normalizeRecoverySeverity } from '../utils/recoveryCaseWorkspace';
-import { getAssessmentEligibilityModel, toggleExpandedRecommendation } from '../utils/subsidyPresentation';
+import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
 import { findApplicationForProgram } from '../utils/recoveryCaseWorkspace';
 import ProgramRow from './ProgramRow';
+import ProgramDetailsDialog from './ProgramDetailsDialog';
 
 const SEVERITY_LABEL = { severe: 'Severe', moderate: 'Moderate', low: 'Low', unknown: 'Not rated' };
 // Applications without a workflow status are simply saved; there is no separate draft state.
@@ -128,7 +129,8 @@ export default function RecoveryDashboard({
   const [error, setError] = useState('');
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [focusId, setFocusId] = useState('');
-  const [expandedPrograms, setExpandedPrograms] = useState(() => new Set());
+  const [detailsProgram, setDetailsProgram] = useState(null);
+  const closeDetails = useCallback(() => setDetailsProgram(null), []);
   const programsRef = useRef(null);
   const isAccountUser = Boolean(user && !user.isGuest);
   const canViewCases = Boolean(user?.id);
@@ -442,8 +444,7 @@ export default function RecoveryDashboard({
                             <ProgramRow
                               key={key}
                               program={program}
-                              expanded={expandedPrograms.has(key)}
-                              onToggle={() => setExpandedPrograms((current) => toggleExpandedRecommendation(current, key))}
+                              onOpenDetails={setDetailsProgram}
                               existingApplication={findApplicationForProgram(data.applications, recoveryCase.case_id, program)}
                               onApply={(selected) => onApplyToProgram(recoveryCase, selected)}
                               onOpenApplication={onOpenApplication}
@@ -548,16 +549,21 @@ export default function RecoveryDashboard({
         </>
       )}
 
-      <section className="dash-quick-strip" aria-label="Quick actions">
-        {focus && (
-          <button type="button" className="dash-quick-link" onClick={onStartCase}>
-            <PlusCircle size={16} aria-hidden /> Report another incident
-          </button>
-        )}
-        <button type="button" className="dash-quick-link" onClick={onOpenAidOptions}><Search size={16} aria-hidden /> Find aid</button>
-        <button type="button" className="dash-quick-link" onClick={canViewCases ? onOpenSaved : onOpenLogin}><FileText size={16} aria-hidden /> Applications</button>
-        <button type="button" className="dash-quick-link" onClick={canViewCases ? () => onOpenAidLedger() : onOpenLogin}><HandCoins size={16} aria-hidden /> Aid ledger</button>
-      </section>
+      {detailsProgram && focus && (() => {
+        const existing = findApplicationForProgram(data.applications, focus.recoveryCase.case_id, detailsProgram);
+        return (
+          <ProgramDetailsDialog
+            program={detailsProgram}
+            onClose={closeDetails}
+            chooseLabel={existing ? 'Open application' : 'Apply for this program'}
+            onChoose={() => {
+              closeDetails();
+              if (existing) onOpenApplication(existing);
+              else onApplyToProgram(focus.recoveryCase, detailsProgram);
+            }}
+          />
+        );
+      })()}
     </section>
   );
 }

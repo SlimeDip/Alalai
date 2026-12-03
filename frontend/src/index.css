@@ -3874,3 +3874,32 @@ html.dark .case-program .recovery-case-program-details .subsidy-source-link { ba
   .application-autofill-actions .btn { width: 100%; min-height: 44px; }
 }
 html.dark .application-autofill { background: #262626; border-color: #3a3a3a; }
+
+/* ---------- Saved applications: even padding inside each card ---------- */
+.application-section-heading { margin: 0 0 12px; }
+.record-list { gap: 12px; }
+.record-row { align-items: center; gap: 16px; padding: 16px 18px; }
+.record-row > div:first-child { gap: 6px; }
+.record-actions { gap: 8px; }
+@media (max-width: 640px) {
+  .record-row { gap: 14px; padding: 16px; }
+  .record-row > div:first-child { gap: 6px; }
+}
+
+/* ---------- Dashboard: roomier gaps on mobile ---------- */
+@media (max-width: 960px) {
+  .dash-main { gap: 24px; }
+}
+@media (max-width: 640px) {
+  .recovery-dashboard { gap: 24px; }
+  .dash-hero { gap: 22px; padding: 20px 16px; }
+  .dash-hero-top { gap: 16px; }
+  .dash-hero-info { gap: 8px; }
+  .dash-steps { gap: 10px; }
+  .dash-main, .dash-col { gap: 24px; }
+  .dash-panel { gap: 16px; padding: 18px 16px; }
+  .dash-aid-totals { gap: 12px; }
+  .dash-next { gap: 14px; padding: 16px; }
+  .dash-quick-strip { gap: 12px; padding-top: 8px; }
+  .dash-programs-scroll { gap: 10px; }
+}
