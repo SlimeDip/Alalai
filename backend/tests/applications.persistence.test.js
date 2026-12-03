@@ -300,6 +300,33 @@ test('Firebase ID tokens authenticate API requests and only verified emails link
   assert.equal(cookieOnly.status, 401);
 });
 
+test('account profile saves and returns the valid ID type', async () => {
+  const token = firebaseTestToken('valid-id-type@example.test');
+  const response = await nativeFetch(`${baseUrl}/api/auth/me`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      firstName: 'Valid',
+      lastName: 'Resident',
+      mobile: '',
+      validIdType: 'Senior Citizen ID'
+    })
+  });
+  const updated = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(updated.data.validIdType, 'Senior Citizen ID');
+
+  const profileResponse = await nativeFetch(`${baseUrl}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const profile = await profileResponse.json();
+  assert.equal(profileResponse.status, 200);
+  assert.equal(profile.data.validIdType, 'Senior Citizen ID');
+});
+
 test('anonymous Firebase cases transfer to the permanent account after sign-in', async () => {
   const anonymousToken = firebaseTestToken('', {
     uid: 'anonymous-case-transfer',

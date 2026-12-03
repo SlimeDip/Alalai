@@ -114,6 +114,14 @@ test('a saved profile birthday and age fill a new application unless applicant v
   }, profile).applicant_age, 41);
 });
 
+test('a saved profile valid ID type fills a new application unless applicant data overrides it', () => {
+  const profile = { validIdType: 'Senior Citizen ID' };
+  assert.equal(createApplicationFormData(null, profile).valid_id_type, 'Senior Citizen ID');
+  assert.equal(createApplicationFormData({
+    applicant: { validIdType: 'PWD ID Card' }
+  }, profile).valid_id_type, 'PWD ID Card');
+});
+
 test('manual assessment categories are human-readable in the family needs field', () => {
   const form = createApplicationFormData({
     assessment: {

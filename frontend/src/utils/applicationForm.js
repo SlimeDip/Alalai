@@ -83,6 +83,7 @@ export function createApplicationFormData(initialData, user) {
     valid_id_type: firstValue(
       applicant.validIdType,
       applicant.valid_id_type,
+      profile.validIdType || 'Philippine National ID (PhilSys)',
       'Philippine National ID (PhilSys)'
     ),
     valid_id_number: firstValue(

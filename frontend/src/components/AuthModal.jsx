@@ -8,6 +8,7 @@ import {
   CIVIL_STATUS_OPTIONS,
   OCCUPATION_SUGGESTIONS,
   SEX_OPTIONS,
+  VALID_ID_TYPE_OPTIONS,
   withCurrentValue
 } from '../utils/profileOptions';
 
@@ -28,7 +29,7 @@ function SelectField({ label, name, value, onChange, options, placeholder, autoC
 const emptyProfile = {
   firstName: '', middleName: '', lastName: '', mobile: '', email: '', password: '', province: '', cityMunicipality: '',
   barangay: '', purokStreet: '', householdSize: '', civilStatus: '', sex: '',
-  birthDate: '', occupation: '', beneficiaryCategory: '', idNumber: '', spouseName: '', childrenCount: ''
+  birthDate: '', occupation: '', beneficiaryCategory: '', validIdType: '', idNumber: '', spouseName: '', childrenCount: ''
 };
 
 const REMEMBERED_EMAIL_KEY = 'alalai_remembered_email';
@@ -78,7 +79,8 @@ export default function AuthModal({
       barangay: user.barangay || '', purokStreet: user.purokStreet || '',
       householdSize: user.householdSize ?? '', civilStatus: user.civilStatus || '',
       sex: user.sex || '', birthDate: user.birthDate || '', occupation: user.occupation || '',
-      beneficiaryCategory: user.beneficiaryCategory || '', idNumber: user.idNumber || '',
+      beneficiaryCategory: user.beneficiaryCategory || '', validIdType: user.validIdType || '',
+      idNumber: user.idNumber || '',
       spouseName: user.spouseName || '', childrenCount: user.childrenCount ?? ''
     } : {}) });
   }, [isOpen, initialMode, user]);
@@ -159,6 +161,7 @@ export default function AuthModal({
           birthDate: formData.birthDate,
           occupation: formData.occupation,
           beneficiaryCategory: formData.beneficiaryCategory,
+          validIdType: formData.validIdType,
           idNumber: formData.idNumber,
           spouseName: formData.spouseName,
           childrenCount: formData.childrenCount
@@ -333,7 +336,10 @@ export default function AuthModal({
                     </label>
                   </div>
                   <div className="form-grid">
+                    <SelectField label="Valid ID type" name="validIdType" value={formData.validIdType} onChange={update} options={VALID_ID_TYPE_OPTIONS} placeholder="Select ID type" />
                     <label className="auth-field"><span>Valid ID number</span><input type="text" name="idNumber" placeholder="Add ID number" value={formData.idNumber} onChange={update} /></label>
+                  </div>
+                  <div className="form-grid">
                     <label className="auth-field"><span>Spouse name</span><input type="text" name="spouseName" placeholder="Optional" value={formData.spouseName} onChange={update} /></label>
                   </div>
                   <label className="auth-field"><span>Birth date</span><input type="date" name="birthDate" aria-label="Birth date" autoComplete="bday" value={formData.birthDate} onChange={update} /></label>

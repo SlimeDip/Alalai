@@ -9,6 +9,15 @@ export const CIVIL_STATUS_OPTIONS = [
 
 export const SEX_OPTIONS = ['Female', 'Male', 'Intersex', 'Prefer not to say'];
 
+export const VALID_ID_TYPE_OPTIONS = [
+  'Philippine National ID (PhilSys)',
+  'Senior Citizen ID',
+  'Barangay Certificate of Indigency',
+  'Voters ID / Certification',
+  'PWD ID Card',
+  'SSS / UMID / GSIS Card'
+];
+
 export const OCCUPATION_SUGGESTIONS = [
   'Farmer',
   'Fisherfolk',

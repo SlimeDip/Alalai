@@ -36,6 +36,7 @@ function publicUser(row) {
     birthDate: row.birth_date || '',
     occupation: row.occupation || '',
     beneficiaryCategory: row.beneficiary_category || '',
+    validIdType: row.valid_id_type || '',
     idNumber: row.valid_id_number || '',
     spouseName: row.spouse_name || '',
     childrenCount: row.children_count ?? ''
@@ -189,6 +190,7 @@ router.get('/me', requireAuthenticatedUser, async (req, res) => {
       birth_date: user.birth_date || '',
       occupation: user.occupation || '',
       beneficiary_category: user.beneficiary_category || '',
+      valid_id_type: user.valid_id_type || '',
       valid_id_number: user.valid_id_number || '',
       spouse_name: user.spouse_name || '',
       children_count: user.children_count ?? '',
@@ -218,6 +220,7 @@ router.patch('/me', requireAuthenticatedUser, async (req, res) => {
       birth_date: body.birthDate,
       occupation: body.occupation,
       beneficiary_category: body.beneficiaryCategory,
+      valid_id_type: body.validIdType,
       valid_id_number: body.idNumber,
       spouse_name: body.spouseName
     };

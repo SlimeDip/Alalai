@@ -202,6 +202,7 @@ export default function App() {
           birthDate: credentials.birthDate,
           occupation: credentials.occupation,
           beneficiaryCategory: credentials.beneficiaryCategory,
+          validIdType: credentials.validIdType,
           idNumber: credentials.idNumber,
           spouseName: credentials.spouseName,
           childrenCount: credentials.childrenCount
