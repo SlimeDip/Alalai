@@ -317,3 +317,88 @@ export function applyCaseAutofill(formData, caseValues, editedFields = new Set()
   }
   return { next, changed, previous };
 }
+
+// Personal and household details worth reusing from one application to the next. Incident,
+// program, amount and attestation fields are deliberately left out: those belong to each filing.
+export const APPLICATION_AUTOFILL_FIELDS = [
+  { field: 'applicant_name', label: 'Applicant name' },
+  { field: 'birth_date', label: 'Birth date' },
+  { field: 'sex', label: 'Sex' },
+  { field: 'civil_status', label: 'Civil status' },
+  { field: 'spouse_name', label: 'Spouse' },
+  { field: 'children_count', label: 'Children' },
+  { field: 'contact_number', label: 'Contact number' },
+  { field: 'valid_id_type', label: 'Valid ID type' },
+  { field: 'valid_id_number', label: 'Valid ID number' },
+  { field: 'province', label: 'Province' },
+  { field: 'city_municipality', label: 'City / municipality' },
+  { field: 'barangay', label: 'Barangay' },
+  { field: 'purok_street', label: 'Purok / street' },
+  { field: 'household_members_count', label: 'Household members' },
+  { field: 'occupation', label: 'Occupation' },
+  { field: 'beneficiary_category', label: 'Beneficiary category' },
+  { field: 'representative_name', label: 'Representative' },
+  { field: 'representative_relationship', label: 'Representative relationship' },
+  { field: 'representative_contact', label: 'Representative contact' },
+  { field: 'rsbsa_number', label: 'RSBSA number' },
+  { field: 'agricultural_activity', label: 'Agricultural activity' },
+  { field: 'farm_fishery_location', label: 'Farm / fishery location' },
+  { field: 'land_tenure', label: 'Land tenure' }
+];
+
+// Most recently touched first, so the best "reuse this" candidate is the default.
+export function sortApplicationsByRecency(applications) {
+  const stamp = (application) => {
+    const time = new Date(application?.updated_at || application?.saved_at || application?.created_at || 0).getTime();
+    return Number.isFinite(time) ? time : 0;
+  };
+  return [...(Array.isArray(applications) ? applications : [])].sort((a, b) => stamp(b) - stamp(a));
+}
+
+// Values a previously saved application can supply. Empty values and placeholders are left out.
+export function getApplicationAutofillValues(application) {
+  if (!application || typeof application !== 'object') return {};
+  return Object.fromEntries(
+    APPLICATION_AUTOFILL_FIELDS
+      .map(({ field }) => [field, application[field]])
+      .filter(([, value]) => usable(value) && String(value).trim() !== '')
+  );
+}
+
+// What a field holds before anyone has filled it in; these count as "empty" for automatic fill.
+const FORM_DEFAULTS = {
+  civil_status: 'Kasal (Married)',
+  valid_id_type: 'Philippine National ID (PhilSys)',
+  household_members_count: 1,
+  spouse_name: 'N/A',
+  children_count: '0'
+};
+
+function isUnfilled(field, value) {
+  if (!usable(value) || String(value).trim() === '') return true;
+  return Object.hasOwn(FORM_DEFAULTS, field) && String(value) === String(FORM_DEFAULTS[field]);
+}
+
+/**
+ * Copies a saved application's personal details into the form; `previous` lets the caller undo it.
+ * With `onlyUnfilled`, anything already filled in (by the person, their profile or a linked case)
+ * is kept, so automatic fill never replaces better information.
+ */
+export function applyApplicationAutofill(formData, values, { onlyUnfilled = false } = {}) {
+  const next = { ...formData };
+  const changed = [];
+  const previous = {};
+  for (const { field, label } of APPLICATION_AUTOFILL_FIELDS) {
+    if (!Object.hasOwn(values, field)) continue;
+    if (String(formData[field] ?? '') === String(values[field])) continue;
+    if (onlyUnfilled && !isUnfilled(field, formData[field])) continue;
+    previous[field] = formData[field];
+    next[field] = values[field];
+    changed.push({ field, label });
+  }
+  if (changed.some(({ field }) => field === 'birth_date')) {
+    next.applicant_age = calculateAge(next.birth_date);
+    previous.applicant_age = formData.applicant_age;
+  }
+  return { next, changed, previous };
+}

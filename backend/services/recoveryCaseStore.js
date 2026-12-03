@@ -119,24 +119,6 @@ export async function listRecoveryCases(ownerUid) {
   return snapshot.docs.map((document) => ({ ...document.data(), case_id: document.id }));
 }
 
-export async function claimLegacyRecoveryCases(ownerUid, legacyUserId) {
-  if (process.env.NODE_ENV === 'test') return;
-  const collection = await getCollection();
-  const snapshot = await collection.where('legacy_user_id', '==', legacyUserId).get();
-  let batch = (await getFirestoreDatabase()).batch();
-  let operations = 0;
-  for (const document of snapshot.docs) {
-    batch.update(document.ref, { owner_uid: ownerUid, legacy_user_id: null });
-    operations += 1;
-    if (operations === 450) {
-      await batch.commit();
-      batch = (await getFirestoreDatabase()).batch();
-      operations = 0;
-    }
-  }
-  if (operations) await batch.commit();
-}
-
 export async function transferRecoveryCases(sourceUid, destinationUid) {
   if (process.env.NODE_ENV === 'test') {
     for (const [caseId, record] of testCases) {

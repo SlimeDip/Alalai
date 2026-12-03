@@ -54,8 +54,7 @@ export function getProgramAcronym(program) {
 
 // Name of the recovery case an application belongs to: the custom case name if one was set, else the disaster type.
 function getApplicationCaseName(application) {
-  const names = getCaseNames();
-  return String(names[application?.case_id] || application?.disaster_type || '').trim();
+  return String(application?.disaster_type || '').trim();
 }
 
 // A saved application is shown by its custom name when it has one, otherwise as

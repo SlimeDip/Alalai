@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Save,
   CheckCircle2,
@@ -12,16 +12,22 @@ import {
   saveBrowserApplication,
   saveAccountApplication,
   removeBrowserApplication,
-  getApplicationProgram
+  fetchAccountApplications,
+  readSavedApplications,
+  getApplicationProgram,
+  getApplicationTitle
 } from '../utils/applicationStorage';
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
 import { fetchSubsidyCatalog } from '../utils/subsidyApi';
 import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
 import {
+  applyApplicationAutofill,
   applyCaseAutofill,
   calculateAge,
   createApplicationFormData,
-  getCaseAutofillValues
+  getApplicationAutofillValues,
+  getCaseAutofillValues,
+  sortApplicationsByRecency
 } from '../utils/applicationForm';
 import LocationFields from './LocationFields';
 
@@ -49,6 +55,58 @@ export default function OfficialApplicationView({
   // Fields the user typed into themselves; case auto-fill never overwrites these.
   const editedFieldsRef = useRef(new Set());
   const isAccountUser = Boolean(user && !user.isGuest);
+  // Earlier saved applications that can supply personal details for this one.
+  const [savedApplications, setSavedApplications] = useState([]);
+  const [autofillSourceId, setAutofillSourceId] = useState('');
+  const [autofillResult, setAutofillResult] = useState(null); // { count, previous } after a fill
+
+  useEffect(() => {
+    let active = true;
+    const load = isAccountUser ? fetchAccountApplications() : Promise.resolve(readSavedApplications());
+    load
+      .then((applications) => { if (active) setSavedApplications(sortApplicationsByRecency(applications)); })
+      .catch(() => { if (active) setSavedApplications([]); });
+    return () => { active = false; };
+  }, [isAccountUser, user]);
+
+  const autofillSources = useMemo(
+    () => savedApplications.filter((application) => (
+      application.id !== formData.id && Object.keys(getApplicationAutofillValues(application)).length > 0
+    )),
+    [savedApplications, formData.id]
+  );
+  const autofillSource = autofillSources[0] || null;
+
+  // `onlyUnfilled` is for the automatic pass; choosing a different application replaces the values.
+  const fillFrom = (application, { onlyUnfilled }) => {
+    const { next, changed, previous } = applyApplicationAutofill(
+      formData,
+      getApplicationAutofillValues(application),
+      { onlyUnfilled }
+    );
+    setFormData(next);
+    setAutofillResult({
+      count: changed.length,
+      previous,
+      fields: changed.map(({ field }) => field),
+      sourceTitle: getApplicationTitle(application)
+    });
+  };
+
+  // A brand-new application starts out filled in from the most recent saved one.
+  const autoFilledRef = useRef(false);
+  useEffect(() => {
+    if (autoFilledRef.current || formData.id || initialData?.fullRecord || !autofillSources.length) return;
+    autoFilledRef.current = true;
+    fillFrom(autofillSources[0], { onlyUnfilled: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autofillSources]);
+
+  const handleUndoAutofill = () => {
+    if (!autofillResult) return;
+    setFormData((current) => ({ ...current, ...autofillResult.previous }));
+    setAutofillResult(null);
+  };
 
   useEffect(() => {
     if (activeView !== 'preview') {
@@ -178,19 +236,6 @@ export default function OfficialApplicationView({
         ? { spouse_name: 'N/A', children_count: 'N/A' }
         : {})
     }));
-  };
-
-  const handleDownloadPdfOrPrint = () => {
-    if (!selectedProgram) {
-      setSaveError(PROGRAM_REQUIRED_MESSAGE);
-      setActiveView('editor');
-      return;
-    }
-    if (!formData.sworn_attestation) {
-      setSaveError("Confirm the sworn attestation before saving or printing this application.");
-      return;
-    }
-    window.print();
   };
 
   const openPdfView = () => {
@@ -323,6 +368,43 @@ export default function OfficialApplicationView({
 
       {activeView === 'editor' && (
         <div className="application-editor no-print">
+          {autofillSource && (
+            <section className="application-autofill" aria-label="Details from a saved application">
+              <div className="application-autofill-text">
+                <strong>Details from a saved application</strong>
+                <p role="status">
+                  {autofillResult
+                    ? (autofillResult.count > 0
+                      ? `Filled ${autofillResult.count} field${autofillResult.count === 1 ? '' : 's'} from "${autofillResult.sourceTitle}". Check them before saving. `
+                      : `Nothing to add from "${autofillResult.sourceTitle}"; your details are already filled in. `)
+                    : 'Reuse your name, address, ID and household details from an earlier application. '}
+                  {autofillResult?.count > 0 && (
+                    <button type="button" className="dash-link" onClick={handleUndoAutofill}>Undo</button>
+                  )}
+                </p>
+              </div>
+              {autofillSources.length > 1 && (
+                <div className="application-autofill-actions">
+                  <select
+                    className="form-select"
+                    aria-label="Copy details from a different saved application"
+                    value={autofillSourceId || autofillSources[0].id}
+                    onChange={(event) => {
+                      const chosen = autofillSources.find((application) => application.id === event.target.value);
+                      setAutofillSourceId(event.target.value);
+                      if (chosen) fillFrom(chosen, { onlyUnfilled: false });
+                    }}
+                  >
+                    {autofillSources.map((application) => (
+                      <option key={application.id} value={application.id}>
+                        {[getApplicationTitle(application), application.applicant_name].filter(Boolean).join(' — ')}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </section>
+          )}
           <section className="app-section">
             <h3 className="app-section-title"><span>1</span>{"Aid program"}</h3>
             <div className="form-group">
@@ -866,7 +948,7 @@ export default function OfficialApplicationView({
                 <strong>SINUMPAANG SALAYSAY (SWORN ATTESTATION):</strong><br />
                 {formData.sworn_attestation
                   ? 'Ako ay taos-pusong nagpapatunay sa ilalim ng parusa ng batas na ang lahat ng impormasyong nakatala sa dokumentong ito ay totoo at tumpak ayon sa aking pinakamahusay na kaalaman. Ang tulong na aking hihilingin ay gagamitin lamang para sa agarang pagbangon ng aming pamilya mula sa sakunang naganap.'
-                  : "Attestation not confirmed. This is a draft and is not ready to be submitted."}
+                  : "Attestation not confirmed. This application is not ready to be submitted."}
               </div>
 
               <div className="official-signature-block">

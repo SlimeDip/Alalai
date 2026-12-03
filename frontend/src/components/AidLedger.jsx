@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HandCoins, Package, Wallet, Trash2, Pencil, X, Plus, ChevronDown, Check } from 'lucide-react';
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
 import { getCaseTitle } from '../utils/caseNames';
-import { fetchAccountApplications } from '../utils/applicationStorage';
+import { fetchAccountApplications, readSavedApplications } from '../utils/applicationStorage';
 import { getAppliedProgramSources } from '../utils/aidSources';
 import {
   createAidRecord,
@@ -174,9 +174,11 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const isAccountUser = Boolean(user && !user.isGuest);
+  // Guests get an anonymous session, which is enough to keep a ledger on this device.
+  const canUseLedger = Boolean(user?.id);
 
   const refresh = useCallback(async () => {
-    if (!isAccountUser) {
+    if (!canUseLedger) {
       setCases([]);
       setApplications([]);
       setRecords([]);
@@ -189,7 +191,7 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
         fetchOwnedRecoveryCases(),
         fetchAidLedger(caseFilter),
         // The program choices are a convenience; the ledger still works if they can't load.
-        fetchAccountApplications().catch(() => [])
+        (isAccountUser ? fetchAccountApplications() : Promise.resolve(readSavedApplications())).catch(() => [])
       ]);
       setCases(recoveryCases);
       setApplications(savedApplications);
@@ -200,7 +202,7 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
     } finally {
       setLoading(false);
     }
-  }, [caseFilter, isAccountUser]);
+  }, [caseFilter, canUseLedger, isAccountUser]);
 
   useEffect(() => {
     refresh();
@@ -316,12 +318,12 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
     }
   };
 
-  if (!isAccountUser) {
+  if (!canUseLedger) {
     return (
       <div className="modern-card aid-ledger-guest">
         <HandCoins size={32} color="var(--primary)" aria-hidden />
         <h1 className="card-heading">{"Aid Received Ledger"}</h1>
-        <p className="card-subheading">{"Sign in to save and track the aid you receive."}</p>
+        <p className="card-subheading">{"Your guest session is starting. Try again in a moment, or sign in to save and track the aid you receive."}</p>
         <button type="button" className="btn btn-primary" style={{ alignSelf: 'flex-start' }} onClick={onOpenLogin}>{"Sign In"}</button>
       </div>
     );
@@ -332,6 +334,13 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
       <div className="aid-ledger-head">
         <div>
           <h1 className="card-heading-lg" style={{ marginBottom: 4 }}>{"Aid Received Ledger"}</h1>
+          {!isAccountUser && (
+            <p className="field-help">
+              {"You're using a guest session. "}
+              <button type="button" className="dash-link" onClick={onOpenLogin}>{"Sign in"}</button>
+              {" to keep this ledger on every device."}
+            </p>
+          )}
         </div>
       </div>
 

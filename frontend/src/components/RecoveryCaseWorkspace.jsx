@@ -3,8 +3,6 @@ import { formatCategoryLabel } from '../utils/textClean';
 import {
   ArrowLeft,
   ArrowRight,
-  ChevronDown,
-  ExternalLink,
   FileText,
   FolderOpen,
   Pencil,
@@ -14,8 +12,7 @@ import {
   CalendarDays,
   HandCoins,
   Trash2,
-  AlertTriangle,
-  Send
+  AlertTriangle
 } from 'lucide-react';
 import {
   fetchAccountApplications,
@@ -31,6 +28,7 @@ import {
   renameRecoveryCase
 } from '../utils/assessmentApi';
 import { getCaseTitle } from '../utils/caseNames';
+import ProgramRow from './ProgramRow';
 import {
   describeCaseDeletion,
   findApplicationForProgram,
@@ -42,18 +40,11 @@ import {
 } from '../utils/recoveryCaseWorkspace';
 import {
   getAssessmentEligibilityModel,
-  getCatalogProgramPresentation,
   getVisiblePrograms,
   toggleExpandedRecommendation
 } from '../utils/subsidyPresentation';
 
 const INITIAL_PROGRAM_LIMIT = 3;
-
-const SCREENING_OUTCOME_LABELS = {
-  potentialMatch: 'Potential match',
-  needsMoreInformation: 'Needs more information',
-  outcomeUnavailable: 'Information unavailable'
-};
 
 const SEVERITY_BADGE = {
   severe: 'badge-severe',
@@ -84,120 +75,6 @@ function peso(value) {
 
 function displayCaseValue(value, fallback) {
   return isUnavailableCaseValue(value) ? fallback : value;
-}
-
-function ProgramRow({
-  program,
-  expanded,
-  onToggle,
-  existingApplication,
-  onApply,
-  onOpenApplication
-}) {
-  const catalog = getCatalogProgramPresentation(program);
-  const detailsId = `case-program-${program.id || program.program_id || program.title}`.replace(/\s+/g, '-');
-  const sections = [
-    ['Why it appeared in screening', program.reasons],
-    ['Information to review or provide', program.missingInformation],
-    ['Conditions and limitations', program.restrictions]
-  ];
-  const maxAmount = Number(program.max_amount_php);
-  const canApply = typeof program.title === 'string' && program.title.trim().length > 0;
-
-  return (
-    <div className={`recovery-case-recommendation case-program${expanded ? ' is-expanded' : ''}`}>
-      <div className="case-program-main">
-        <button
-          type="button"
-          className="recovery-case-program-toggle"
-          aria-expanded={expanded}
-          aria-controls={detailsId}
-          onClick={onToggle}
-        >
-          <span className="recovery-case-program-summary">
-            <span className="recovery-case-program-name-group">
-              <span className="recovery-case-program-name">{program.title || 'Program title unavailable'}</span>
-              {(program.agency || catalog.agency) && (
-                <span className="recovery-case-program-agency">{program.agency || catalog.agency}</span>
-              )}
-            </span>
-          </span>
-          <ChevronDown size={18} aria-hidden className={expanded ? 'is-expanded' : ''} />
-        </button>
-
-        <div className="case-program-actions">
-          <div className="case-program-meta">
-            <span className={`subsidy-outcome subsidy-outcome--${program.outcomeClass}`}>
-              {SCREENING_OUTCOME_LABELS[program.outcomeKey] || 'Status unavailable'}
-            </span>
-            {maxAmount > 0 && (
-              <span className="case-program-amount">
-                Up to <strong>{peso(maxAmount)}</strong>
-              </span>
-            )}
-          </div>
-          {existingApplication ? (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => onOpenApplication(existingApplication)}
-              title="You already saved an application for this program"
-            >
-              <FileText size={14} /> Open application
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={!canApply}
-              onClick={() => onApply(program)}
-            >
-              Apply for this program <Send size={14} aria-hidden />
-            </button>
-          )}
-        </div>
-        {existingApplication && (
-          <p className="case-program-existing">
-            Application saved: {getApplicationTitle(existingApplication)}
-          </p>
-        )}
-      </div>
-
-      <div id={detailsId} className="recovery-case-program-details" hidden={!expanded}>
-        <div className="recovery-case-screening-details">
-          {sections.map(([label, items]) => (
-            <div key={label}>
-              <h4>{label}</h4>
-              {items.length
-                ? <ul>{items.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul>
-                : <p>No details were returned for this section.</p>}
-            </div>
-          ))}
-        </div>
-        {(catalog.requirements.length > 0 || catalog.applicationSteps.length > 0) && (
-          <div className="recovery-case-program-catalog">
-            {catalog.requirements.length > 0 && (
-              <div>
-                <h4>Requirements listed</h4>
-                <ul>{catalog.requirements.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul>
-              </div>
-            )}
-            {catalog.applicationSteps.length > 0 && (
-              <div>
-                <h4>Application steps listed</h4>
-                <ol>{catalog.applicationSteps.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ol>
-              </div>
-            )}
-          </div>
-        )}
-        {catalog.sourceUrl && (
-          <a className="subsidy-source-link" style={{ marginTop: 0 }} href={catalog.sourceUrl} target="_blank" rel="noreferrer">
-            Open program source or agency website <ExternalLink size={14} />
-          </a>
-        )}
-      </div>
-    </div>
-  );
 }
 
 function Recommendations({ programs, applications, caseId, onApply, onOpenApplication }) {

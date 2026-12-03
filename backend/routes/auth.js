@@ -167,11 +167,6 @@ export async function requireAuthenticatedUser(req, res, next) {
   }
 }
 
-export function optionalAuthenticatedUser(req, res, next) {
-  if (!req.get('authorization')) return next();
-  return requireAuthenticatedUser(req, res, next);
-}
-
 router.get('/me', requireAuthenticatedUser, async (req, res) => {
   try {
     const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);

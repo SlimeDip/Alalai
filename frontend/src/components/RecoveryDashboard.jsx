@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -29,14 +29,17 @@ import {
 } from '../utils/recoveryDashboard';
 import { getCaseTitle } from '../utils/caseNames';
 import { getCaseLocation, normalizeRecoverySeverity } from '../utils/recoveryCaseWorkspace';
-import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
+import { getAssessmentEligibilityModel, toggleExpandedRecommendation } from '../utils/subsidyPresentation';
+import { findApplicationForProgram } from '../utils/recoveryCaseWorkspace';
+import ProgramRow from './ProgramRow';
 
 const SEVERITY_LABEL = { severe: 'Severe', moderate: 'Moderate', low: 'Low', unknown: 'Not rated' };
-const OUTCOME_LABEL = {
-  potentialMatch: 'Potential match',
-  needsMoreInformation: 'Needs info',
-  outcomeUnavailable: 'Review'
-};
+// Applications without a workflow status are simply saved; there is no separate draft state.
+function statusLabel(status) {
+  const value = String(status || '').trim().toUpperCase();
+  if (!value || value === 'DRAFT') return 'Saved';
+  return value.replace(/_/g, ' ');
+}
 
 function dateLabel(value) {
   if (!value) return '';
@@ -84,6 +87,18 @@ function describeCase(recoveryCase) {
   return first.length > 120 ? `${first.slice(0, 117).trim()}…` : first;
 }
 
+// A broken program card should never blank the whole dashboard.
+class ProgramListBoundary extends Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error) { console.error('Matched programs failed to render', error); }
+  render() {
+    return this.state.failed
+      ? <p className="dash-empty-line">We couldn't show your matched programs here. Use Browse catalog to see them.</p>
+      : this.props.children;
+  }
+}
+
 function Panel({ title, icon: Icon, action, children, className = '', panelRef }) {
   return (
     <section ref={panelRef} tabIndex={panelRef ? -1 : undefined} className={`modern-card dash-panel ${className}`}>
@@ -113,6 +128,7 @@ export default function RecoveryDashboard({
   const [error, setError] = useState('');
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [focusId, setFocusId] = useState('');
+  const [expandedPrograms, setExpandedPrograms] = useState(() => new Set());
   const programsRef = useRef(null);
   const isAccountUser = Boolean(user && !user.isGuest);
   const canViewCases = Boolean(user?.id);
@@ -134,7 +150,8 @@ export default function RecoveryDashboard({
         const [cases, applications, aidResult] = await Promise.all([
           fetchOwnedRecoveryCases(),
           isAccountUser ? fetchAccountApplications() : Promise.resolve(readSavedApplications()),
-          isAccountUser ? fetchAidLedger() : Promise.resolve({ summary: {}, data: [] })
+          // The ledger is secondary: if it can't load, the rest of the dashboard should still show.
+          fetchAidLedger().catch(() => ({ summary: {}, data: [] }))
         ]);
         const summary = summarizeRecoveryDashboard({
           cases,
@@ -218,10 +235,10 @@ export default function RecoveryDashboard({
         next: 'submit your application',
         detail: journey.steps.find((step) => step.key === 'submitted').done
           ? 'Sent to the agency'
-          : journey.draftApplication ? 'Draft waiting' : 'Not yet',
-        cta: journey.draftApplication ? 'Finish draft application' : 'Review applications',
+          : journey.draftApplication ? 'Saved, ready to review' : 'Not yet',
+        cta: journey.draftApplication ? 'Review application' : 'Review applications',
         why: journey.draftApplication
-          ? 'Review your draft, then print or submit it to the agency.'
+          ? 'Review your saved application, then print or submit it to the agency.'
           : 'Open your applications to review and send them.',
         onClick: () => (journey.draftApplication ? onOpenApplication(journey.draftApplication) : onOpenSaved())
       },
@@ -415,41 +432,38 @@ export default function RecoveryDashboard({
               <div className="dash-main">
                 <div className="dash-col">
                   <Panel
-                    title="Matched aid programs"
+                    title={focus.programs.length ? `Matched aid programs (${focus.programs.length})` : 'Matched aid programs'}
                     icon={Search}
                     className="dash-programs"
                     panelRef={programsRef}
-                    action={focus.programs.length > 3 && (
+                    action={focus.programs.length > 0 && (
                       <button type="button" className="dash-link" onClick={onOpenAidOptions}>
-                        Browse all <ChevronRight size={14} aria-hidden />
+                        Browse catalog <ChevronRight size={14} aria-hidden />
                       </button>
                     )}
                   >
+                    {focus.programs.length > 3 && (
+                      <p className="dash-programs-hint">Scroll to see all {focus.programs.length} matched programs.</p>
+                    )}
                     {focus.programs.length === 0 ? (
                       <p className="dash-empty-line">No programs matched yet. Browse the catalog to see what you may qualify for.</p>
                     ) : (
-                      <ul className="dash-rows">
-                        {focus.programs.slice(0, 3).map((program, index) => {
-                          const name = program.title || program.name || program.id || `Program ${index + 1}`;
-                          const applied = focus.journey.linkedApplications.some((application) => (
-                            (application.applied_subsidies || []).some((entry) => entry === program.title || entry === program.id)
-                          ));
+                      <ProgramListBoundary><div className="recovery-case-recommendations dash-programs-scroll" role="region" aria-label="Matched aid programs, scrollable" tabIndex={0}>
+                        {focus.programs.map((program, index) => {
+                          const key = program.id || program.program_id || `${program.title || 'program'}-${index}`;
                           return (
-                            <li key={program.id || name}>
-                              <div className="dash-row is-static">
-                                <span className="dash-row-main"><strong title={name}>{name}</strong></span>
-                                {applied
-                                  ? <span className="badge badge-low">Applied</span>
-                                  : (
-                                    <button type="button" className="btn btn-secondary btn-sm dash-apply" onClick={() => onApplyToProgram(recoveryCase, program)}>
-                                      Apply
-                                    </button>
-                                  )}
-                              </div>
-                            </li>
+                            <ProgramRow
+                              key={key}
+                              program={program}
+                              expanded={expandedPrograms.has(key)}
+                              onToggle={() => setExpandedPrograms((current) => toggleExpandedRecommendation(current, key))}
+                              existingApplication={findApplicationForProgram(data.applications, recoveryCase.case_id, program)}
+                              onApply={(selected) => onApplyToProgram(recoveryCase, selected)}
+                              onOpenApplication={onOpenApplication}
+                            />
                           );
                         })}
-                      </ul>
+                      </div></ProgramListBoundary>
                     )}
                   </Panel>
 
@@ -476,9 +490,9 @@ export default function RecoveryDashboard({
                             <button type="button" className="dash-row" onClick={() => onOpenApplication(application)}>
                               <span className="dash-row-main">
                                 <strong>{getApplicationTitle(application)}</strong>
-                                <span>{[getApplicationProgram(application), application.applicant_name].filter(Boolean).join(' · ') || 'Draft'}</span>
+                                <span>{[getApplicationProgram(application), application.applicant_name].filter(Boolean).join(' · ') || 'Saved application'}</span>
                               </span>
-                              <span className="badge badge-agency">{application.status || 'DRAFT'}</span>
+                              <span className="badge badge-agency">{statusLabel(application.status)}</span>
                             </button>
                           </li>
                         ))}
@@ -555,7 +569,7 @@ export default function RecoveryDashboard({
         )}
         <button type="button" className="dash-quick-link" onClick={onOpenAidOptions}><Search size={16} aria-hidden /> Find aid</button>
         <button type="button" className="dash-quick-link" onClick={canViewCases ? onOpenSaved : onOpenLogin}><FileText size={16} aria-hidden /> Applications</button>
-        <button type="button" className="dash-quick-link" onClick={isAccountUser ? () => onOpenAidLedger() : onOpenLogin}><HandCoins size={16} aria-hidden /> Aid ledger</button>
+        <button type="button" className="dash-quick-link" onClick={canViewCases ? () => onOpenAidLedger() : onOpenLogin}><HandCoins size={16} aria-hidden /> Aid ledger</button>
       </section>
     </section>
   );

@@ -66,7 +66,6 @@ function ProgramDetailsDialog({ program, view, onClose, onChoose }) {
   const description = stripPlanningEstimate(info.description || info.purpose);
   const showInfo = view !== 'match';
   const showMatch = view !== 'info';
-  const isInfoView = showInfo;
   const sections = [
     ...(showMatch ? [
       ['Why it appeared in screening', program.reasons],
@@ -159,7 +158,7 @@ function ProgramDetailsDialog({ program, view, onClose, onChoose }) {
   );
 }
 
-export default function DamageAssessmentForm({ user, onSelectSubsidyForApplication, onViewReliefOptions }) {
+export default function DamageAssessmentForm({ user, onSelectSubsidyForApplication, onViewReliefOptions, onViewDashboard }) {
   const [currentStep, setCurrentStep] = useState(1);
   const [detailsProgram, setDetailsProgram] = useState(null);
   const [detailsView, setDetailsView] = useState('match');
@@ -335,17 +334,6 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     }
   };
 
-  const startAnotherAssessment = () => {
-    setCurrentStep(1);
-    setInputMethod(null);
-    setManualState(createManualState());
-    setResult(null);
-    setErrorMsg('');
-    clearImage();
-    setFormData((prev) => ({ ...prev, disasterType: '', damageDescription: '' }));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   const eligibility = getAssessmentEligibilityModel(result);
 
   return (
@@ -509,7 +497,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
                   </div>
                   <div className="form-group">
                     <label className="form-label">{"Add a damage photo · optional"}</label>
-                    <p className="field-help">{"JPG, PNG or WebP, up to 8 MB. The photo is sent for this analysis only and is not saved with your case or draft."}</p>
+                    <p className="field-help">{"JPG, PNG or WebP, up to 8 MB. The photo is sent for this analysis only and is not saved with your case."}</p>
                     {!damageImage ? (
                       <label className="upload-drop">
                         <ImagePlus size={24} aria-hidden />

@@ -86,15 +86,6 @@ html.dark .lp {
   color: var(--lp-card);
 }
 
-.lp-btn-light {
-  background: #fff;
-  color: #111827;
-}
-
-.lp-btn-light:hover {
-  background: #e5f3fb;
-}
-
 /* Hero */
 .lp-hero {
   display: grid;
@@ -296,7 +287,6 @@ html.dark .lp-tone-rose { background: #4a2330; color: #ff9fb0; }
   font-size: 13px;
 }
 
-
 html.dark .lp-tile,
 html.dark .lp-mock { box-shadow: none; }
 html.dark .lp-records-panel { background: #232d45; }
@@ -422,7 +412,6 @@ html.dark .lp-records-panel { background: #232d45; }
     justify-content: center;
     min-height: 48px;
   }
-
 
   .lp-records-panel { padding: 14px; }
   .lp-mock { padding: 14px 14px; }
