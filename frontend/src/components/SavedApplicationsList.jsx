@@ -148,6 +148,9 @@ export default function SavedApplicationsList({
           const key = rowKey(item, accountBacked);
           const renaming = renamingKey === key;
           const program = getApplicationProgram(item);
+          const applicationTitle = getApplicationTitle(item);
+          const titleAlreadyNamesProgram = program
+            && applicationTitle === `${program} application`;
           return (
             <div key={item.id} className={`record-row sev-${normalizeRecoverySeverity(item.damage_level)}`}>
               <div>
@@ -185,12 +188,12 @@ export default function SavedApplicationsList({
                   </form>
                 ) : (
                   <div className="record-title-row">
-                    <strong className="record-title">{getApplicationTitle(item)}</strong>
+                    <strong className="record-title">{applicationTitle}</strong>
                     <button
                       type="button"
                       className="record-rename-btn"
                       onClick={() => startRename(item, accountBacked)}
-                      aria-label={`Rename ${getApplicationTitle(item)}`}
+                      aria-label={`Rename ${applicationTitle}`}
                       title="Rename"
                     >
                       <Pencil size={14} />
@@ -203,14 +206,16 @@ export default function SavedApplicationsList({
                     {item.incident_date}
                   </span>
                 </div>
-                <p className="record-program">
-                  <HandCoins size={13} aria-hidden />
-                  <span>
-                    {program
-                      ? <>For program: <strong>{program}</strong></>
-                      : <span className="record-program-missing">No aid program chosen — open to choose one</span>}
-                  </span>
-                </p>
+                {!titleAlreadyNamesProgram && (
+                  <p className="record-program">
+                    <HandCoins size={13} aria-hidden />
+                    <span>
+                      {program
+                        ? <>For program: <strong>{program}</strong></>
+                        : <span className="record-program-missing">No aid program chosen — open to choose one</span>}
+                    </span>
+                  </p>
+                )}
                 <h4 className="record-applicant">
                   {item.applicant_name}
                 </h4>
@@ -232,7 +237,7 @@ export default function SavedApplicationsList({
                   className="btn btn-secondary btn-sm"
                   onClick={() => handleDelete(item, accountBacked)}
                   title={"Delete"}
-                  aria-label={`Delete ${getApplicationTitle(item)}`}
+                  aria-label={`Delete ${applicationTitle}`}
                 >
                   <Trash2 size={14} color="var(--rose-700)" />
                 </button>
