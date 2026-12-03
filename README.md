@@ -206,5 +206,6 @@ backend/   Express API, SQLite schema, routes, and services
 In development, Vite serves the frontend and proxies `/api` to Express. In
 production, Express serves `frontend/dist` and the API from the same origin.
 The API serves authentication, assessment, subsidy, application, aid-ledger,
-and assessment-draft routes. When deploying behind another reverse proxy, set
-`TRUST_PROXY` to the appropriate hop count.
+and assessment-draft routes. Production defaults to trusting one reverse-proxy
+hop for client IP detection; set `TRUST_PROXY` to the appropriate hop count
+when the deployment uses a different proxy configuration.
