@@ -8,7 +8,7 @@ import {
   HandCoins,
   Printer
 } from 'lucide-react';
-import heroPhoto from '../assets/hero-form.jpg';
+import heroPhoto from '../assets/hero-recovery.jpg';
 import '../landing.css';
 
 const FAQS = [
@@ -28,8 +28,6 @@ const TILES = [
   { icon: Printer, tone: 'indigo', label: 'Print your form' },
   { icon: FolderOpen, tone: 'rose', label: 'Save your records' }
 ];
-
-const BRING = ['Valid ID', 'Printed application form', 'Photos of the damage', 'Supporting documents'];
 
 const CASE_ROWS = [
   { label: 'Damage assessment', status: 'Saved' },
@@ -67,19 +65,10 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
           <img
             className="lp-hero-photo"
             src={heroPhoto}
-            width="1000"
-            height="667"
-            alt="A person filling in a paper application form with a pen"
+            width="1200"
+            height="675"
+            alt="Neighbors rebuilding a typhoon-damaged house together"
           />
-          <div className="lp-bring">
-            <div className="lp-bring-title">Have ready</div>
-            {BRING.map((item) => (
-              <div className="lp-bring-row" key={item}>
-                <span className="lp-bring-check"><Check size={11} aria-hidden /></span>
-                {item}
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 

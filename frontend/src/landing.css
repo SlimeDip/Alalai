@@ -13,12 +13,15 @@
 
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 72px;
   color: var(--lp-body);
 }
 
 html.dark .lp {
   --lp-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --lp-tint: #232d45;
+  --lp-card: #262626;
+  --lp-line: #3a3a3a;
 }
 
 .lp h1,
@@ -39,6 +42,7 @@ html.dark .lp {
 
 .lp-accent {
   color: var(--lp-accent);
+  white-space: nowrap;
 }
 
 /* Buttons */
@@ -102,6 +106,11 @@ html.dark .lp {
   border-radius: 24px;
 }
 
+html.dark .lp-hero {
+  background: linear-gradient(135deg, #28344f 0%, #222a3d 100%);
+  border: 1px solid #36435f;
+}
+
 .lp-hero-copy h1 {
   font-size: clamp(2rem, 4.2vw, 3rem);
   font-weight: 800;
@@ -128,7 +137,6 @@ html.dark .lp {
 
 .lp-hero-visual {
   position: relative;
-  padding-bottom: 28px;
 }
 
 .lp-hero-photo {
@@ -141,58 +149,7 @@ html.dark .lp {
   box-shadow: var(--lp-shadow);
 }
 
-.lp-bring {
-  position: absolute;
-  right: -20px;
-  bottom: 0;
-  width: 250px;
-  padding: 14px 16px;
-  background: var(--lp-card);
-  border-radius: 12px;
-  box-shadow: var(--lp-shadow);
-}
-
-.lp-bring-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--lp-head);
-  margin-bottom: 6px;
-}
-
-.lp-bring-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 0;
-  font-size: 12.5px;
-  color: var(--lp-head);
-}
-
-.lp-bring-check {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #22b573;
-  color: #fff;
-  flex: none;
-}
-
-.lp-chip {
-  white-space: nowrap;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #e1f6ec;
-  color: #0e7a4d;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-html.dark .lp-chip {
-  background: #14392b;
-  color: #7be0b3;
-}
+html.dark .lp-hero-photo { filter: brightness(0.88); }
 
 /* Better way */
 .lp-better {
@@ -200,7 +157,7 @@ html.dark .lp-chip {
   grid-template-columns: 1fr 1fr;
   gap: 40px;
   align-items: center;
-  padding: 24px 24px 8px;
+  padding: 16px 24px;
 }
 
 .lp-better-copy p {
@@ -339,16 +296,16 @@ html.dark .lp-tone-rose { background: #4a2330; color: #ff9fb0; }
   font-size: 13px;
 }
 
-.lp-mock .lp-chip {
-  background: #e1f6ec;
-  color: #0e7a4d;
-}
+
+html.dark .lp-tile,
+html.dark .lp-mock { box-shadow: none; }
+html.dark .lp-records-panel { background: #232d45; }
 
 /* FAQ */
 .lp-faq {
   max-width: 820px;
   width: 100%;
-  margin: 8px auto 0;
+  margin: 0 auto;
 }
 
 .lp-faq h2 {
@@ -406,19 +363,27 @@ html.dark .lp-tone-rose { background: #4a2330; color: #ff9fb0; }
 
 /* Tablet and phone */
 @media (max-width: 860px) {
+  .lp { gap: 52px; }
+
   .lp-hero,
   .lp-better,
   .lp-records {
     grid-template-columns: 1fr;
   }
 
-  .lp-hero,
+  .lp-hero {
+    padding: 28px 20px 20px;
+    gap: 24px;
+  }
+
   .lp-records {
-    padding: 32px 22px;
+    padding: 24px 18px;
+    gap: 24px;
   }
 
   .lp-better {
-    padding: 8px 4px 0;
+    padding: 0;
+    gap: 24px;
   }
 
   .lp-tiles {
@@ -426,24 +391,48 @@ html.dark .lp-tone-rose { background: #4a2330; color: #ff9fb0; }
     max-width: none;
   }
 
-  /* Stack the hero illustration on narrow screens */
+  /* Illustration on top, "Have ready" card sits below it, no overlap */
   .lp-hero-visual {
     padding-bottom: 0;
   }
+}
 
-  .lp-bring {
-    position: relative;
-    right: auto;
-    width: calc(100% - 24px);
-    margin: -36px 0 0 12px;
+@media (max-width: 640px) {
+  .lp-hero {
+    border-radius: 18px;
   }
 
+  .lp-hero-copy h1 {
+    font-size: 2.55rem;
+    margin-bottom: 14px;
+  }
+
+  .lp-hero-copy p {
+    font-size: 15px;
+    margin-bottom: 20px;
+  }
+
+  .lp-hero-actions {
+    flex-direction: column;
+    margin-bottom: 0;
+  }
+
+  .lp-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: 48px;
+  }
+
+
+  .lp-records-panel { padding: 14px; }
+  .lp-mock { padding: 14px 14px; }
+
+  .lp-faq-q { padding: 14px 16px; }
+  .lp-faq-a { padding: 0 16px 16px; }
 }
 
 @media (max-width: 480px) {
-  .lp-tiles {
-    gap: 12px;
-  }
+  .lp-tiles { gap: 12px; }
 
   .lp-tile {
     padding: 18px 8px;
