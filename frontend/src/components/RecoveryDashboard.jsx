@@ -5,7 +5,6 @@ import {
   ChevronRight,
   FileText,
   HandCoins,
-  MapPin,
   Package,
   PlusCircle,
   RefreshCw,
@@ -29,7 +28,7 @@ import {
 } from '../utils/recoveryDashboard';
 import { getCaseTitle } from '../utils/caseNames';
 import { getApplicationCompletionTag } from '../utils/applicationForm';
-import { getCaseLocation, normalizeRecoverySeverity } from '../utils/recoveryCaseWorkspace';
+import { normalizeRecoverySeverity } from '../utils/recoveryCaseWorkspace';
 import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
 import { findApplicationForProgram } from '../utils/recoveryCaseWorkspace';
 import ProgramRow from './ProgramRow';
@@ -230,7 +229,6 @@ export default function RecoveryDashboard({
           ? `${journey.linkedApplications.length} saved`
           : 'Not started',
         cta: 'Choose a program',
-        why: 'Pick a matched program below to apply for.',
         onClick: showPrograms
       },
       submitted: {
@@ -355,12 +353,6 @@ export default function RecoveryDashboard({
                         {SEVERITY_LABEL[severity]}
                       </span>
                     </div>
-                    <p className="dash-hero-meta">
-                      <MapPin size={14} aria-hidden /> {getCaseLocation(recoveryCase) || 'Location not recorded'}
-                      {(recoveryCase.incident_date || recoveryCase.created_at) && (
-                        <span> · {dateLabel(recoveryCase.incident_date || recoveryCase.created_at)}</span>
-                      )}
-                    </p>
                     {describeCase(recoveryCase) && <p className="dash-hero-summary">{describeCase(recoveryCase)}</p>}
                   </div>
                   <div className="dash-hero-side">
@@ -377,10 +369,6 @@ export default function RecoveryDashboard({
                 </div>
 
                 <div className="dash-progress" aria-label={`Recovery progress: ${focus.journey.completed} of ${focus.journey.total} steps`}>
-                  <div className="dash-progress-head">
-                    <strong>Recovery progress</strong>
-                    <span>{focus.journey.completed} of {focus.journey.total} steps</span>
-                  </div>
                   <div className="dash-progress-bar"><span style={{ width: `${focus.journey.percent}%` }} /></div>
                 </div>
 
@@ -409,7 +397,6 @@ export default function RecoveryDashboard({
                     <div className="dash-next-body">
                       <span className="dash-next-eyebrow">Next step</span>
                       <strong>{nextStep.next.charAt(0).toUpperCase() + nextStep.next.slice(1)}</strong>
-                      <p>{nextStep.why}</p>
                     </div>
                     <button type="button" className="btn btn-primary btn-sm" onClick={nextStep.onClick}>
                       {nextStep.cta} <ArrowRight size={15} aria-hidden />
@@ -440,9 +427,6 @@ export default function RecoveryDashboard({
                       </button>
                     )}
                   >
-                    {focus.programs.length > 3 && (
-                      <p className="dash-programs-hint">Scroll to see all {focus.programs.length} matched programs.</p>
-                    )}
                     {focus.programs.length === 0 ? (
                       <p className="dash-empty-line">No programs matched yet. Browse the catalog to see what you may qualify for.</p>
                     ) : (
@@ -489,7 +473,7 @@ export default function RecoveryDashboard({
                             <button type="button" className="dash-row" onClick={() => onOpenApplication(application)}>
                               <span className="dash-row-main">
                                 <strong>{getApplicationTitle(application)}</strong>
-                                <span>{[getApplicationProgram(application), application.applicant_name].filter(Boolean).join(' · ') || 'Saved application'}</span>
+                                <span>{getApplicationProgram(application) || 'Saved application'}</span>
                               </span>
                               {(() => {
                                 const tag = getApplicationCompletionTag(application);

@@ -89,10 +89,10 @@ html.dark .lp {
 /* Hero */
 .lp-hero {
   display: grid;
-  grid-template-columns: 0.9fr 1.1fr;
-  gap: 32px;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
   align-items: center;
-  padding: 56px 48px;
+  padding: 48px 36px 48px 48px;
   background: linear-gradient(135deg, #f3f8ff 0%, #e4effd 100%);
   border-radius: 24px;
   overflow: hidden;
@@ -104,24 +104,10 @@ html.dark .lp-hero {
 }
 
 .lp-hero-copy h1 {
-  font-size: clamp(3rem, 6.4vw, 5rem);
+  font-size: clamp(3rem, 5.8vw, 4.6rem);
   line-height: 1.02;
   font-weight: 800;
   margin-bottom: 22px;
-}
-
-.lp-hero-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 20px;
-  margin-bottom: 18px;
-  border-radius: 14px;
-  background: var(--lp-accent);
-  color: #fff;
-  font-weight: 700;
-  font-size: 17px;
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25);
 }
 
 .lp-hero-copy p {
@@ -137,44 +123,51 @@ html.dark .lp-hero {
   margin-bottom: 28px;
 }
 
-.lp-hero-stats {
-  display: flex;
-  gap: 36px;
-  margin: 0;
-}
 
-.lp-hero-stats div { display: flex; flex-direction: column; gap: 2px; }
-.lp-hero-stats dt { font-size: 28px; font-weight: 800; color: var(--lp-head); line-height: 1.1; }
-.lp-hero-stats dd { margin: 0; font-size: 14px; }
-
-/* Collage of tilted cards */
+/* Scattered photo collage: flat, untilted tiles of different sizes.
+   Positions are percentages of a fixed-ratio box, so the arrangement scales as one piece. */
 .lp-hero-visual {
   position: relative;
-  min-height: 440px;
+  width: 100%;
+  max-width: 600px;
+  justify-self: end;
+  aspect-ratio: 372 / 377;
 }
 
 .lp-collage-card {
   position: absolute;
   margin: 0;
   background: var(--lp-card);
-  border: 1px solid var(--lp-line);
-  border-radius: 18px;
-  box-shadow: var(--lp-shadow);
+  border-radius: 3px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
   overflow: hidden;
 }
 
 .lp-collage-card img { display: block; width: 100%; height: 100%; object-fit: cover; }
 html.dark .lp-collage-card img { filter: brightness(0.9); }
 
-.lp-collage-main {
-  left: 0; top: 16%; width: 78%; aspect-ratio: 16 / 10;
-  transform: rotate(-4deg) skewY(-1deg);
-  z-index: 2;
-  border: 6px solid var(--lp-card);
-  border-radius: 22px;
+.lp-c-a { left: 18%;   top: 4.8%;  width: 42.5%; aspect-ratio: 158 / 110; }
+.lp-c-c { left: 66.9%; top: 24.7%; width: 33.1%; aspect-ratio: 123 / 128; }
+.lp-c-d { left: 0.5%;  top: 40.3%; width: 34.7%; aspect-ratio: 1; }
+.lp-c-e { left: 41.7%; top: 40.3%; width: 18.8%; aspect-ratio: 1; }
+.lp-c-f { left: 41.7%; top: 65.3%; width: 42.2%; aspect-ratio: 157 / 110; }
+.lp-c-g { left: 16.4%; top: 80.9%; width: 18.8%; aspect-ratio: 1; }
+
+/* Static effects: layered shadow, light sheen */
+.lp-collage-card {
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.1), 0 14px 30px rgba(15, 23, 42, 0.2);
 }
-.lp-collage-top { right: -2%; top: -2%; width: 44%; aspect-ratio: 4 / 3; z-index: 1; opacity: 0.95; }
-.lp-collage-side { right: -4%; bottom: 6%; width: 40%; aspect-ratio: 16 / 10; z-index: 1; }
+
+.lp-collage-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 45%);
+}
+
+.lp-c-d img { object-position: 40% 50%; }
+.lp-c-c img { object-position: 50% 60%; }
 
 /* Better way */
 .lp-better {
@@ -415,10 +408,7 @@ html.dark .lp-records-panel { background: #232d45; }
     max-width: none;
   }
 
-  /* Illustration on top, "Have ready" card sits below it, no overlap */
-  .lp-hero-visual {
-    min-height: 360px;
-  }
+  .lp-hero-visual { display: none; }
 }
 
 @media (max-width: 640px) {
@@ -431,33 +421,7 @@ html.dark .lp-records-panel { background: #232d45; }
     margin-bottom: 16px;
   }
 
-  .lp-hero-visual { min-height: 300px; }
-  .lp-hero-stats { margin-top: 24px; }
-
-  .lp-hero-copy p {
-    font-size: 15px;
-    margin-bottom: 20px;
-  }
-
-  .lp-hero-actions {
-    flex-direction: column;
-    margin-bottom: 0;
-  }
-
-  .lp-btn {
-    width: 100%;
-    justify-content: center;
-    min-height: 48px;
-  }
-
-  .lp-records-panel { padding: 14px; }
-  .lp-mock { padding: 14px 14px; }
-
-  .lp-faq-q { padding: 14px 16px; }
-  .lp-faq-a { padding: 0 16px 16px; }
-}
-
-@media (max-width: 480px) {
+  @media (max-width: 480px) {
   .lp-tiles { gap: 12px; }
 
   .lp-tile {

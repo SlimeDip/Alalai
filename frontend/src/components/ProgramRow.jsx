@@ -11,6 +11,18 @@ function peso(value) {
   return `₱${Number(value).toLocaleString('en-PH', { maximumFractionDigits: 2 })}`;
 }
 
+const SMALL_WORDS = new Set(['of', 'and', 'the', 'for', 'on', 'in', 'to']);
+
+// "Department of Social Welfare and Development (DSWD)" -> "DSWD"
+function agencyAcronym(name) {
+  const text = String(name || '').trim();
+  const bracketed = text.match(/\(([A-Za-z][A-Za-z&.\-]{1,14})\)\s*$/);
+  if (bracketed) return bracketed[1];
+  const words = text.split(/\s+/).filter((w) => !SMALL_WORDS.has(w.toLowerCase()));
+  if (words.length < 3 || words.some((w) => !/^[A-Z]/.test(w))) return text;
+  return words.map((w) => w[0]).join('');
+}
+
 export default function ProgramRow({
   program,
   expanded,
@@ -47,7 +59,7 @@ export default function ProgramRow({
             <span className="recovery-case-program-name-group">
               <span className="recovery-case-program-name">{program.title || 'Program title unavailable'}</span>
               {(program.agency || catalog.agency) && (
-                <span className="recovery-case-program-agency">{program.agency || catalog.agency}</span>
+                <span className="recovery-case-program-agency">{agencyAcronym(program.agency || catalog.agency)}</span>
               )}
             </span>
           </span>

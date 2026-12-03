@@ -6,12 +6,14 @@ import {
   ClipboardList,
   FolderOpen,
   HandCoins,
-  ShieldCheck,
   Printer
 } from 'lucide-react';
 import heroPhoto from '../assets/hero-rebuilding.jpg';
 import shelterPhoto from '../assets/hero-shelter.jpg';
 import recoveryPhoto from '../assets/hero-recovery.jpg';
+import reliefPhoto from '../assets/collage-relief.jpg';
+import packingPhoto from '../assets/collage-packing.jpg';
+import carryPhoto from '../assets/collage-carry.jpg';
 import '../landing.css';
 
 const FAQS = [
@@ -30,6 +32,16 @@ const TILES = [
   { icon: HandCoins, tone: 'green', label: 'See possible aid' },
   { icon: Printer, tone: 'indigo', label: 'Print your form' },
   { icon: FolderOpen, tone: 'rose', label: 'Save your records' }
+];
+
+// Scattered photo collage. Positions and sizes live in landing.css (.lp-c-a ... .lp-c-g).
+const COLLAGE = [
+  { key: 'a', src: reliefPhoto },
+  { key: 'c', src: recoveryPhoto },
+  { key: 'd', src: carryPhoto },
+  { key: 'e', src: shelterPhoto },
+  { key: 'f', src: packingPhoto },
+  { key: 'g', src: heroPhoto }
 ];
 
 const CASE_ROWS = [
@@ -51,9 +63,6 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
             Applications <br />
             <span className="lp-accent">Made Easy</span>
           </h1>
-          <span className="lp-hero-pill">
-            <ShieldCheck size={18} aria-hidden /> Find · Apply · Track
-          </span>
           <p>
             Find the subsidy programs that fit your situation, prepare your applications, and keep
             every case and record in one place. No account needed to try it.
@@ -66,22 +75,14 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
               Sign In
             </button>
           </div>
-          <dl className="lp-hero-stats">
-            <div><dt>3</dt><dd>Simple Steps</dd></div>
-            <div><dt>Free</dt><dd>No Sign-up Needed</dd></div>
-          </dl>
         </div>
 
         <div className="lp-hero-visual" aria-hidden="true">
-          <figure className="lp-collage-card lp-collage-main">
-            <img src={heroPhoto} width="1100" height="661" alt="" />
-          </figure>
-          <figure className="lp-collage-card lp-collage-top">
-            <img src={shelterPhoto} width="800" height="554" alt="" />
-          </figure>
-          <figure className="lp-collage-card lp-collage-side">
-            <img src={recoveryPhoto} width="600" height="338" alt="" />
-          </figure>
+          {COLLAGE.map(({ key, src }) => (
+            <figure className={`lp-collage-card lp-c-${key}`} key={key}>
+              <img src={src} alt="" loading="lazy" decoding="async" />
+            </figure>
+          ))}
         </div>
       </section>
 
