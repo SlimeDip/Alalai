@@ -35,6 +35,7 @@ import { apiFetch } from './utils/apiFetch';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('landing');
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [user, setUser] = useState({ isGuest: true, name: 'Guest' });
@@ -43,6 +44,16 @@ export default function App() {
   const verificationSentFor = useRef('');
   const anonymousTransferToken = useRef('');
   const anonymousSignIn = useRef(null);
+
+  useEffect(() => {
+    const updateOnlineState = () => setIsOnline(navigator.onLine);
+    window.addEventListener('online', updateOnlineState);
+    window.addEventListener('offline', updateOnlineState);
+    return () => {
+      window.removeEventListener('online', updateOnlineState);
+      window.removeEventListener('offline', updateOnlineState);
+    };
+  }, []);
 
   const [selectedApplicationData, setSelectedApplicationData] = useState(null);
   const [applicationFormVersion, setApplicationFormVersion] = useState(0);
@@ -408,6 +419,11 @@ export default function App() {
   return (
     <div className="app-outer-frame">
       <div className="app-main-canvas">
+        {!isOnline && (
+          <div className="offline-notice" role="status">
+            Offline: cached aid programs and applications saved in this browser are available. Account sync and live services need internet.
+          </div>
+        )}
         <Header
           activeTab={activeTab}
           onNavigate={(tab) => {

@@ -2248,6 +2248,16 @@ body {
   gap: 10px;
 }
 
+.offline-notice {
+  padding: 9px 16px;
+  background: var(--info-bg);
+  border-bottom: 1px solid var(--info-border);
+  color: var(--info-text);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
 .notice-modal {
   max-width: 440px;
   text-align: center;
