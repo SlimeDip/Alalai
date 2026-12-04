@@ -1,4 +1,4 @@
-import { getFirestoreDatabase } from './recoveryCaseStore.js';
+import { deleteRecoveryCase, getFirestoreDatabase, listRecoveryCases } from './recoveryCaseStore.js';
 
 const testCollections = new Map();
 const transferableCollections = ['applications', 'aidLedger'];
@@ -169,5 +169,36 @@ export async function unlinkCaseUserRecords(caseId, ownerUid) {
       case_id: null,
       updated_at: new Date().toISOString()
     });
+  }
+}
+
+// Permanently removes every record owned by a Firebase uid (profile, applications, aid ledger, cases).
+export async function deleteAllUserData(ownerUid) {
+  for (const record of await listRecoveryCases(ownerUid)) {
+    await deleteRecoveryCase(record.case_id);
+  }
+  if (process.env.NODE_ENV === 'test') {
+    for (const name of ['userProfiles', ...transferableCollections]) {
+      for (const [id, record] of testCollection(name)) {
+        if (record.owner_uid === ownerUid) testCollection(name).delete(id);
+      }
+    }
+    return;
+  }
+  const firestore = await getFirestoreDatabase();
+  for (const name of ['userProfiles', ...transferableCollections]) {
+    const snapshot = await firestore.collection(name).where('owner_uid', '==', ownerUid).get();
+    let batch = firestore.batch();
+    let operations = 0;
+    for (const document of snapshot.docs) {
+      batch.delete(document.ref);
+      operations += 1;
+      if (operations === 450) {
+        await batch.commit();
+        batch = firestore.batch();
+        operations = 0;
+      }
+    }
+    if (operations) await batch.commit();
   }
 }

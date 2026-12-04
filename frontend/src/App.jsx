@@ -377,6 +377,20 @@ export default function App() {
     return true;
   };
 
+  const handleDeleteAccount = async () => {
+    const response = await apiFetch('/api/auth/me', { method: 'DELETE' });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+      throw new Error(friendlyMessage(result.error, 'Unable to delete your account.'));
+    }
+    profileLoadRequest.current += 1;
+    anonymousTransferToken.current = '';
+    try { await signOut(auth); } catch { /* the Firebase user is already gone */ }
+    setUnverifiedEmail(null);
+    setUser({ isGuest: true, name: 'Guest' });
+    setActiveTab('landing');
+  };
+
   const handleLogout = async () => {
     await signOut(auth);
     setUser({ isGuest: true, name: 'Guest' });
@@ -631,6 +645,7 @@ export default function App() {
         googleAuthReady={firebaseAuthReady}
         onPasswordReset={handlePasswordReset}
         onProfileUpdate={handleProfileUpdate}
+        onDeleteAccount={handleDeleteAccount}
         onContinueAsGuest={handleContinueAsGuest}
         user={user}
         initialMode={authModalMode}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  User, Phone, MapPin, X, ArrowRight, Mail, Lock, Users, Eye, EyeOff
+  User, Phone, MapPin, X, ArrowRight, Mail, Lock, Users, Eye, EyeOff, Trash2
 } from 'lucide-react';
 import GoogleGLogo from '../assets/google-g.svg';
 import LocationFields from './LocationFields';
@@ -50,7 +50,7 @@ function writeRememberedEmail(email) {
 }
 
 export default function AuthModal({
-  isOpen, onClose, onAuth, onGoogleAuth, googleAuthReady = true, onPasswordReset, onProfileUpdate, onContinueAsGuest, user,
+  isOpen, onClose, onAuth, onGoogleAuth, googleAuthReady = true, onPasswordReset, onProfileUpdate, onDeleteAccount, onContinueAsGuest, user,
   initialMode = 'signin'
 }) {
   const [mode, setMode] = useState(initialMode);
@@ -61,6 +61,9 @@ export default function AuthModal({
   const [resettingPassword, setResettingPassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberEmail, setRememberEmail] = useState(() => Boolean(readRememberedEmail()));
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const authFormBodyRef = useRef(null);
   const isProfile = mode === 'profile';
 
@@ -70,6 +73,8 @@ export default function AuthModal({
     setError('');
     setNotice('');
     setShowPassword(false);
+    setConfirmingDelete(false);
+    setDeleteConfirmText('');
     const rememberedEmail = readRememberedEmail();
     setRememberEmail(Boolean(rememberedEmail));
     setFormData({ ...emptyProfile, email: rememberedEmail, ...(user && !user.isGuest ? {
@@ -119,6 +124,19 @@ export default function AuthModal({
       setError(requestError.message || 'Unable to send a password reset email.');
     } finally {
       setResettingPassword(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setError('');
+    setDeleting(true);
+    try {
+      await onDeleteAccount();
+      onClose();
+    } catch (requestError) {
+      setError(requestError.message || 'Unable to delete your account.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -346,6 +364,46 @@ export default function AuthModal({
                 </div>
               )}
             </>
+          )}
+          {isProfile && onDeleteAccount && (
+            <div className="auth-danger-zone">
+              <p className="form-section-label"><Trash2 size={15} /> Delete account</p>
+              {!confirmingDelete ? (
+                <>
+                  <small>Permanently delete your account, saved cases, applications and aid records. This cannot be undone.</small>
+                  <button type="button" className="auth-danger-btn" onClick={() => setConfirmingDelete(true)}>
+                    Delete my account
+                  </button>
+                </>
+              ) : (
+                <>
+                  <small>Type <strong>DELETE</strong> to confirm. Everything tied to this account will be erased.</small>
+                  <input
+                    type="text"
+                    value={deleteConfirmText}
+                    onChange={(event) => setDeleteConfirmText(event.target.value)}
+                    placeholder="DELETE"
+                    aria-label="Type DELETE to confirm"
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                  />
+                  <div className="auth-danger-actions">
+                    <button type="button" className="auth-danger-cancel" onClick={() => { setConfirmingDelete(false); setDeleteConfirmText(''); }} disabled={deleting}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="auth-danger-btn"
+                      onClick={handleDeleteAccount}
+                      disabled={deleting || deleteConfirmText.trim() !== 'DELETE'}
+                    >
+                      {deleting ? 'Deleting...' : 'Delete permanently'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           )}
           </div>
           <div className="auth-form-actions">

@@ -5035,3 +5035,37 @@ html.dark .dash-welcome-steps { background: rgba(255,255,255,0.04); border-color
 
 .verify-link:hover:not(:disabled) { text-decoration: underline; }
 .verify-link:disabled, .verify-primary:disabled { opacity: .6; cursor: not-allowed; }
+
+/* DELETE ACCOUNT */
+.auth-sheet .auth-danger-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 18px 0 10px;
+  padding: 16px;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  background: #fff7f7;
+}
+
+.auth-danger-zone .form-section-label { margin: 0; color: #b91c1c; }
+.auth-danger-zone small { color: #6b7785; font-size: 13px; line-height: 1.45; }
+.auth-danger-zone input { width: 100%; }
+
+.auth-danger-actions { display: flex; gap: 10px; }
+
+.auth-danger-btn,
+.auth-danger-cancel {
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.auth-danger-btn { border: 0; background: #dc2626; color: #fff; }
+.auth-danger-btn:hover:not(:disabled) { background: #b91c1c; }
+.auth-danger-cancel { border: 1px solid #d5dbe1; background: #fff; color: #17212b; }
+.auth-danger-actions > * { flex: 1; }
+.auth-danger-btn:disabled, .auth-danger-cancel:disabled { opacity: .5; cursor: not-allowed; }

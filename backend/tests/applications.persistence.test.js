@@ -329,6 +329,21 @@ test('unverified Firebase emails are blocked from protected APIs until verified'
   assert.notEqual(guest.status, 403);
 });
 
+test('DELETE /api/auth/me removes the account and its data', async () => {
+  const email = 'delete-me@example.test';
+  const token = firebaseTestToken(email, { uid: 'delete-me-uid' });
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  await nativeFetch(`${baseUrl}/api/auth/me`, { headers });
+  assert.ok(database.prepare('SELECT 1 FROM users WHERE firebase_uid = ?').get('delete-me-uid'));
+
+  const response = await nativeFetch(`${baseUrl}/api/auth/me`, { method: 'DELETE', headers });
+  assert.equal(response.status, 200);
+  assert.equal(database.prepare('SELECT 1 FROM users WHERE firebase_uid = ?').get('delete-me-uid'), undefined);
+
+  const unauthenticated = await nativeFetch(`${baseUrl}/api/auth/me`, { method: 'DELETE' });
+  assert.equal(unauthenticated.status, 401);
+});
+
 test('Firebase ID tokens authenticate API requests and only verified emails link legacy accounts', async () => {
   const email = 'legacy-firebase-link@example.test';
   const legacyUserId = 'USR-LEGACY-FIREBASE-LINK';

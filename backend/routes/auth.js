@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import db from '../database.js';
 import { getFirebaseAdminApp } from '../services/firebaseAdmin.js';
-import { ensureUserRecord, mergeUserRecord } from '../services/firebaseDataStore.js';
+import { deleteAllUserData, ensureUserRecord, mergeUserRecord } from '../services/firebaseDataStore.js';
 
 const router = express.Router();
 let firebaseAuth;
@@ -275,6 +275,22 @@ router.patch('/me', requireAccountSession, async (req, res) => {
   } catch (error) {
     console.error('Error updating Firebase user profile:', error);
     return res.status(503).json({ success: false, error: 'Unable to update your profile in Firebase.' });
+  }
+});
+
+router.delete('/me', requireAccountSession, async (req, res) => {
+  try {
+    // Data first, then the login: if a step fails the account still exists and can retry.
+    await deleteAllUserData(req.firebaseUid);
+    db.prepare('DELETE FROM users WHERE user_id = ?').run(req.user.user_id);
+    await getFirebaseAuth().deleteUser(req.firebaseUid);
+    return res.json({ success: true, message: 'Your account and its data have been deleted.' });
+  } catch (error) {
+    if (error.code === 'auth/user-not-found') {
+      return res.json({ success: true, message: 'Your account has been deleted.' });
+    }
+    console.error('Error deleting account:', error);
+    return res.status(503).json({ success: false, error: 'Unable to delete your account right now. Please try again.' });
   }
 });
 
