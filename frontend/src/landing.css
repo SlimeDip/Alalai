@@ -69,12 +69,6 @@ html.dark .lp {
 
 .lp-btn:focus-visible,
 .lp-faq-q:focus-visible,
-.lp-carousel-arrow:focus-visible,
-.lp-carousel-toggle:focus-visible {
-  outline: 3px solid var(--lp-amber);
-  outline-offset: 2px;
-}
-
 .lp-btn-primary {
   background: var(--btn-bg);
   border-color: var(--btn-border);
@@ -131,7 +125,7 @@ html.dark .lp-hero {
   margin-bottom: 16px;
 }
 
-.lp-hero-copy > p:not(.lp-hero-reassurance) {
+.lp-hero-copy > p {
   max-width: 29rem;
   font-size: 15.5px;
   margin-bottom: 20px;
@@ -144,24 +138,10 @@ html.dark .lp-hero {
   margin-bottom: 14px;
 }
 
-.lp-hero-copy .lp-hero-reassurance {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0;
-  color: var(--lp-body);
-  font-size: 13px;
-}
-
-.lp-hero-copy .lp-hero-reassurance svg {
-  flex: none;
-  color: var(--lp-accent);
-}
-
 /* Hero photo carousel */
 .lp-hero-visual {
   width: 100%;
-  max-width: 440px;
+  max-width: 520px;
   justify-self: end;
   min-width: 0;
   position: relative;
@@ -176,29 +156,51 @@ html.dark .lp-hero {
 .lp-carousel-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 4 / 3;
-  background: var(--lp-card);
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow:
-    0 2px 4px rgba(15, 23, 42, 0.14),
-    0 8px 16px -6px rgba(15, 23, 42, 0.28);
+  aspect-ratio: 16 / 10;
   overflow: hidden;
+  touch-action: pan-y;
 }
 
 .lp-carousel-slide {
   position: absolute;
-  inset: 1px;
+  top: 0;
+  left: 11%;
+  width: 78%;
+  height: 100%;
   margin: 0;
   overflow: hidden;
-  border-radius: 16px;
-  opacity: 0;
-  transition: opacity 450ms ease;
+  border-radius: 14px;
+  box-shadow: 0 8px 22px -8px rgba(15, 23, 42, 0.45);
+  transform-origin: center;
+  transition:
+    transform 700ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 700ms ease,
+    filter 700ms ease;
+  will-change: transform, opacity;
 }
 
 .lp-carousel-slide.is-active {
-  z-index: 1;
+  z-index: 3;
   opacity: 1;
+  transform: translateX(0) scale(1);
+}
+
+.lp-carousel-slide.is-prev,
+.lp-carousel-slide.is-next {
+  z-index: 2;
+  opacity: 0.75;
+  filter: brightness(0.55) saturate(0.8);
+  cursor: pointer;
+}
+
+.lp-carousel-slide.is-prev { transform: translateX(-21.5%) scale(0.86); }
+.lp-carousel-slide.is-next { transform: translateX(21.5%) scale(0.86); }
+
+.lp-carousel-slide.is-hidden {
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(0) scale(0.7);
 }
 
 .lp-carousel-slide img {
@@ -206,58 +208,59 @@ html.dark .lp-hero {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  user-select: none;
 }
 
-.lp-carousel-arrow {
-  position: absolute;
-  top: 50%;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.75);
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.92);
-  color: #17243b;
-  cursor: pointer;
-  transform: translateY(-50%);
-  transition: background-color 180ms ease, box-shadow 180ms ease;
-}
-
-.lp-carousel-arrow:hover {
-  background: #fff;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.22);
-}
-
-.lp-carousel-previous { left: 12px; }
-.lp-carousel-next { right: 12px; }
-
-.lp-carousel-footer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px auto;
+.lp-carousel-dots {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
+  justify-content: center;
+  gap: 0;
   margin-top: 8px;
 }
 
-.lp-carousel-caption {
-  min-width: 0;
-  margin: 0;
-  color: var(--lp-head);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.35;
+.lp-carousel-dot {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.lp-carousel-dot::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--lp-line);
+  transform: translate(-50%, -50%);
+  transition: width 250ms ease, background-color 250ms ease;
+}
+
+.lp-carousel-dot.is-active::after {
+  width: 22px;
+  background: var(--lp-accent);
+}
+
+.lp-carousel-dot:focus-visible {
+  outline: 2px solid var(--lp-accent);
+  outline-offset: 1px;
+  border-radius: 6px;
 }
 
 .lp-carousel-toggle {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  min-height: 44px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  margin-left: 10px;
   padding: 0;
   border: 1px solid var(--lp-line);
   border-radius: 50%;
@@ -269,14 +272,6 @@ html.dark .lp-hero {
 .lp-carousel-toggle:hover {
   border-color: var(--info-border);
   background: var(--info-bg);
-}
-
-.lp-carousel-counter {
-  color: var(--lp-body);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  white-space: nowrap;
 }
 
 .lp-sr-only {
@@ -291,25 +286,16 @@ html.dark .lp-hero {
   border: 0;
 }
 
-html.dark .lp-carousel-stage {
-  border-color: rgba(255, 255, 255, 0.28);
+html.dark .lp-carousel-slide {
+  box-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.7);
 }
 
-html.dark .lp-carousel-arrow {
-  border-color: rgba(255, 255, 255, 0.25);
-  background: rgba(38, 38, 38, 0.94);
-  color: var(--lp-head);
-}
-
-html.dark .lp-carousel-arrow:hover {
-  background: #383838;
+html.dark .lp-carousel-dot:not(.is-active)::after {
+  background: #4b5563;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lp-carousel-slide,
-  .lp-carousel-arrow {
-    transition: none;
-  }
+  .lp-carousel-slide { transition-duration: 300ms; }
 }
 
 /* How Alalai works */

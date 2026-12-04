@@ -1,18 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ClipboardList,
   FolderCheck,
   HandHeart,
-  Info,
   Pause,
   Play,
-  Printer,
-  ShieldCheck
+  Printer
 } from 'lucide-react';
 import recoveryPhoto from '../assets/hero-recovery.jpg';
 import reliefPhoto from '../assets/collage-relief.jpg';
@@ -127,6 +123,7 @@ const CASE_ROWS = [
 
 function HeroPhotoCarousel() {
   const [activeIndex, setActiveIndex] = useState(0);
+  const touchStartX = useRef(null);
   const [announcement, setAnnouncement] = useState('');
   const [rotationReset, setRotationReset] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
@@ -135,18 +132,6 @@ function HeroPhotoCarousel() {
   const [isPageVisible, setIsPageVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState === 'visible'
   );
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(
-    () => typeof window !== 'undefined'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-
-  useEffect(() => {
-    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const updatePreference = () => setPrefersReducedMotion(motionPreference.matches);
-    motionPreference.addEventListener('change', updatePreference);
-    return () => motionPreference.removeEventListener('change', updatePreference);
-  }, []);
-
   useEffect(() => {
     const updateVisibility = () => setIsPageVisible(document.visibilityState === 'visible');
     document.addEventListener('visibilitychange', updateVisibility);
@@ -154,14 +139,14 @@ function HeroPhotoCarousel() {
   }, []);
 
   useEffect(() => {
-    if (isPaused || isHovered || isFocused || !isPageVisible || prefersReducedMotion) return undefined;
+    if (isPaused || isHovered || isFocused || !isPageVisible) return undefined;
 
     const timer = window.setTimeout(() => {
       setActiveIndex((current) => (current + 1) % HERO_PHOTOS.length);
-    }, 6000);
+    }, 4500);
 
     return () => window.clearTimeout(timer);
-  }, [activeIndex, isFocused, isHovered, isPageVisible, isPaused, prefersReducedMotion, rotationReset]);
+  }, [activeIndex, isFocused, isHovered, isPageVisible, isPaused, rotationReset]);
 
   const showSlide = (index) => {
     setActiveIndex(index);
@@ -175,8 +160,6 @@ function HeroPhotoCarousel() {
     if (!event.currentTarget.contains(event.relatedTarget)) setIsFocused(false);
   };
 
-  const activePhoto = HERO_PHOTOS[activeIndex];
-
   return (
     <div
       className="lp-hero-visual"
@@ -185,72 +168,79 @@ function HeroPhotoCarousel() {
       aria-label="Disaster recovery photos"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      onFocusCapture={() => setIsFocused(true)}
+      onFocusCapture={(e) => { if (e.target.matches(':focus-visible')) setIsFocused(true); }}
       onBlurCapture={handleBlur}
     >
-      <div className="lp-carousel-stage" aria-live="off">
+      <div
+        className="lp-carousel-stage"
+        aria-live="off"
+        onTouchStart={(e) => { touchStartX.current = e.touches[0].clientX; }}
+        onTouchEnd={(e) => {
+          if (touchStartX.current === null) return;
+          const delta = e.changedTouches[0].clientX - touchStartX.current;
+          touchStartX.current = null;
+          if (Math.abs(delta) < 40) return;
+          showSlide(delta < 0
+            ? (activeIndex + 1) % HERO_PHOTOS.length
+            : (activeIndex + HERO_PHOTOS.length - 1) % HERO_PHOTOS.length);
+        }}
+      >
         {HERO_PHOTOS.map((photo, index) => {
-          const isActive = index === activeIndex;
+          const count = HERO_PHOTOS.length;
+          const diff = (index - activeIndex + count) % count;
+          const position = diff === 0 ? 'active' : diff === 1 ? 'next' : diff === count - 1 ? 'prev' : 'hidden';
+          const isActive = position === 'active';
           return (
             <figure
-              className={`lp-carousel-slide${isActive ? ' is-active' : ''}`}
+              className={`lp-carousel-slide is-${position}`}
               key={photo.key}
               role="group"
               aria-roledescription="slide"
               aria-label={`Slide ${String(index + 1).padStart(2, '0')} of 04: ${photo.caption}`}
               aria-hidden={!isActive}
+              onClick={isActive || position === 'hidden' ? undefined : () => showSlide(index)}
             >
               <img
                 src={photo.src}
                 alt={photo.alt}
                 loading={index === 0 ? 'eager' : 'lazy'}
                 decoding="async"
+                draggable={false}
                 style={{ objectPosition: photo.position }}
               />
             </figure>
           );
         })}
+      </div>
+
+      <div className="lp-carousel-dots" role="group" aria-label="Choose photo">
+        {HERO_PHOTOS.map((photo, index) => (
+          <button
+            type="button"
+            key={photo.key}
+            className={`lp-carousel-dot${index === activeIndex ? ' is-active' : ''}`}
+            onClick={() => showSlide(index)}
+            aria-label={`Show photo ${index + 1}: ${photo.caption}`}
+            aria-current={index === activeIndex}
+          />
+        ))}
         <button
           type="button"
-          className="lp-carousel-arrow lp-carousel-previous"
-          onClick={() => showSlide((activeIndex + HERO_PHOTOS.length - 1) % HERO_PHOTOS.length)}
-          aria-label="Previous photo"
+          className="lp-carousel-toggle"
+          onClick={() => setIsPaused((paused) => !paused)}
+          aria-label={isPaused ? 'Resume automatic slide rotation' : 'Pause automatic slide rotation'}
+          aria-pressed={isPaused}
         >
-          <ChevronLeft size={20} aria-hidden />
-        </button>
-        <button
-          type="button"
-          className="lp-carousel-arrow lp-carousel-next"
-          onClick={() => showSlide((activeIndex + 1) % HERO_PHOTOS.length)}
-          aria-label="Next photo"
-        >
-          <ChevronRight size={20} aria-hidden />
+          {isPaused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />}
         </button>
       </div>
 
-      <div className="lp-carousel-footer">
-        <p className="lp-carousel-caption">{activePhoto.caption}</p>
-        {!prefersReducedMotion && (
-          <button
-            type="button"
-            className="lp-carousel-toggle"
-            onClick={() => setIsPaused((paused) => !paused)}
-            aria-label={isPaused ? 'Resume automatic slide rotation' : 'Pause automatic slide rotation'}
-            aria-pressed={isPaused}
-          >
-            {isPaused ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}
-          </button>
-        )}
-        <span className="lp-carousel-counter" aria-hidden="true">
-          {String(activeIndex + 1).padStart(2, '0')} / 04
-        </span>
-      </div>
       <span className="lp-sr-only" aria-live="polite" aria-atomic="true">{announcement}</span>
     </div>
   );
 }
 
-export default function LandingPage({ onStartAssessment, onOpenLogin, onOpenAidOptions }) {
+export default function LandingPage({ onStartAssessment, onOpenLogin }) {
   const [openFaq, setOpenFaq] = useState(null);
 
   return (
@@ -272,10 +262,6 @@ export default function LandingPage({ onStartAssessment, onOpenLogin, onOpenAidO
               Learn How It Works <ArrowRight size={16} aria-hidden />
             </a>
           </div>
-          <p className="lp-hero-reassurance">
-            <ShieldCheck size={17} aria-hidden />
-            <span>No account required to get started.</span>
-          </p>
         </div>
 
         <HeroPhotoCarousel />
@@ -350,11 +336,6 @@ export default function LandingPage({ onStartAssessment, onOpenLogin, onOpenAidO
           <p>
             Sign in to save your assessments, applications, and received assistance. Access your
             recovery records across devices and keep everything organized in one place.
-            <br />
-            <span className="lp-records-guest-note">
-              <Info size={16} aria-hidden />
-              <span>Without an account, your records are stored only in this browser and may not be available on other devices.</span>
-            </span>
           </p>
           <button type="button" className="lp-btn lp-btn-primary" onClick={onOpenLogin}>
             Sign in to save your records
@@ -365,9 +346,6 @@ export default function LandingPage({ onStartAssessment, onOpenLogin, onOpenAidO
       {/* FAQ */}
       <section className="lp-faq" aria-labelledby="lp-faq-title">
         <h2 id="lp-faq-title">Frequently Asked Questions</h2>
-        <p className="lp-faq-intro">
-          Find answers to common questions about using Alalai and preparing for disaster recovery assistance.
-        </p>
         <div className="lp-faq-list">
           {FAQS.map((item, idx) => {
             const isOpen = openFaq === idx;
@@ -393,24 +371,6 @@ export default function LandingPage({ onStartAssessment, onOpenLogin, onOpenAidO
             );
           })}
         </div>
-      </section>
-
-      {/* Closing call to action */}
-      <section className="lp-final-cta" aria-labelledby="lp-final-cta-title">
-        <h2 id="lp-final-cta-title">Every recovery journey starts with a first step.</h2>
-        <p>Start documenting your losses, explore possible assistance, and organize your next steps with Alalai.</p>
-        <div className="lp-final-cta-actions">
-          <button type="button" className="lp-btn lp-btn-primary" onClick={onStartAssessment}>
-            Start Your Assessment <ArrowRight size={16} aria-hidden />
-          </button>
-          <button type="button" className="lp-btn lp-btn-outline" onClick={onOpenAidOptions}>
-            Explore Aid Options <ArrowRight size={16} aria-hidden />
-          </button>
-        </div>
-        <p className="lp-final-cta-note">
-          <ShieldCheck size={16} aria-hidden />
-          <span>No account required to get started.</span>
-        </p>
       </section>
     </div>
   );

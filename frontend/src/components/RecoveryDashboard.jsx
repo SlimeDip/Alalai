@@ -5,7 +5,6 @@ import {
   ChevronRight,
   FileText,
   HandCoins,
-  Info,
   Package,
   PlusCircle,
   RefreshCw,
@@ -340,11 +339,6 @@ export default function RecoveryDashboard({
                 </li>
               </ol>
 
-              <p className="dash-welcome-disclaimer">
-                <Info size={18} aria-hidden="true" />
-                <span>Agencies make all assistance decisions. Alalai is not affiliated with any government agency.</span>
-              </p>
-
               <div className="dash-welcome-actions">
                 <button type="button" className="btn btn-primary dash-welcome-primary" onClick={onStartCase}>
                   <PlusCircle size={18} aria-hidden="true" /> Start damage assessment
@@ -352,20 +346,7 @@ export default function RecoveryDashboard({
                 <button type="button" className="btn btn-secondary dash-welcome-secondary" onClick={onOpenLogin}>
                   Sign In
                 </button>
-                <button type="button" className="dash-welcome-browse" onClick={onOpenAidOptions}>
-                  Browse aid options <ArrowRight size={16} aria-hidden="true" />
-                </button>
               </div>
-
-              <p className="dash-welcome-reassurance">
-                About 5 minutes <span aria-hidden="true">·</span> No account needed to begin
-                <span aria-hidden="true">·</span> Your answers are submitted when you run the assessment.
-              </p>
-
-              <p className="dash-welcome-dashboard-summary">
-                After your assessment, you&apos;ll see a damage summary, repair cost estimate, matched aid programs,
-                a documents checklist, and key deadlines.
-              </p>
             </section>
           )}
 
