@@ -5043,9 +5043,9 @@ html.dark .dash-welcome-steps { background: rgba(255,255,255,0.04); border-color
   gap: 0;
   max-width: 790px;
   margin: 4px auto 14px;
-  border: 1px solid #fecaca;
+  border: 1px solid #e0e6eb;
   border-radius: 12px;
-  background: #fff7f7;
+  background: #f6f8fa;
   overflow: hidden;
 }
 
@@ -5059,7 +5059,7 @@ html.dark .dash-welcome-steps { background: rgba(255,255,255,0.04); border-color
   padding: 0 16px;
   border: 0;
   background: transparent;
-  color: #b91c1c;
+  color: #6b7785;
   font: inherit;
   font-size: 13px;
   font-weight: 750;
@@ -5070,6 +5070,8 @@ html.dark .dash-welcome-steps { background: rgba(255,255,255,0.04); border-color
 .auth-danger-toggle > span { display: inline-flex; align-items: center; gap: 8px; }
 .auth-danger-toggle > svg { transition: transform .2s ease; }
 .auth-danger-zone.is-open .auth-danger-toggle > svg { transform: rotate(180deg); }
+.auth-danger-toggle:hover,
+.auth-danger-zone.is-open .auth-danger-toggle { color: #b91c1c; }
 .auth-danger-toggle:focus-visible { outline: 2px solid #dc2626; outline-offset: -2px; }
 
 .auth-danger-panel {
@@ -5079,7 +5081,20 @@ html.dark .dash-welcome-steps { background: rgba(255,255,255,0.04); border-color
   padding: 0 16px 16px;
 }
 .auth-danger-zone small { color: #6b7785; font-size: 13px; line-height: 1.45; }
-.auth-danger-zone input { width: 100%; }
+.auth-danger-zone input {
+  width: 100%;
+  min-height: 50px;
+  padding: 12px 14px;
+  border: 1px solid #d5dbe1;
+  border-radius: 9px;
+  background: #fff;
+  color: #24313d;
+  font-size: 16px;
+  outline: 0;
+  box-sizing: border-box;
+  transition: border-color .15s, box-shadow .15s;
+}
+.auth-danger-zone input:focus { border-color: #dc2626; box-shadow: 0 0 0 3px rgb(220 38 38 / 14%); }
 
 .auth-danger-actions { display: flex; gap: 10px; }
 
@@ -5106,6 +5121,8 @@ html.dark .auth-danger-toggle:hover,
 html.dark .auth-danger-zone.is-open .auth-danger-toggle { color: #fb7185; }
 html.dark .auth-danger-zone small { color: #a3a3a3; }
 html.dark .auth-danger-zone small strong { color: #e8e8ea; }
+html.dark .auth-danger-zone input { background: #242424; border-color: #525252; color: #e8e8ea; }
+html.dark .auth-danger-zone input:focus { border-color: #fb7185; box-shadow: 0 0 0 3px rgb(251 113 133 / 22%); }
 html.dark .auth-danger-btn { background: transparent; border: 1px solid #fb7185; color: #fb7185; }
 html.dark .auth-danger-btn:hover:not(:disabled) { background: rgb(251 113 133 / 14%); }
 html.dark .auth-danger-cancel { background: #303030; border-color: #525252; color: #e8e8ea; }
