@@ -228,7 +228,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   const eligibility = getAssessmentEligibilityModel(result);
 
   return (
-    <div>
+    <div className="assessment-page">
       {errorMsg && (
         <div className="modal-overlay" onClick={() => setErrorMsg('')}>
           <div className="modal-card notice-modal" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -244,26 +244,29 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
         </div>
       )}
 
-      <div className="wizard-stepper no-print">
-        <div className={`step-node ${currentStep === 1 ? 'active' : ''} ${currentStep > 1 ? 'completed' : ''}`}>
-          <div className="step-number">{currentStep > 1 ? <Check size={16} /> : '1'}</div>
-          <span className="step-label">{"Disaster"}</span>
+      <div className="wizard-stepper assessment-stepper no-print" role="group" aria-label="Assessment progress">
+        <div className={`step-node ${currentStep === 1 ? 'active' : ''} ${currentStep > 1 ? 'completed' : ''}`} aria-current={currentStep === 1 ? 'step' : undefined}>
+          <div className="step-number">{currentStep > 1 ? <Check size={16} /> : '01'}</div>
+          <span className="step-copy"><span className="step-label">{"Disaster"}</span></span>
         </div>
-        <div className="step-connector" />
-        <div className={`step-node ${currentStep === 2 ? 'active' : ''} ${currentStep > 2 ? 'completed' : ''}`}>
-          <div className="step-number">{currentStep > 2 ? <Check size={16} /> : '2'}</div>
-          <span className="step-label">{"Your Details"}</span>
+        <div className={`step-connector ${currentStep > 1 ? 'completed' : ''}`} aria-hidden />
+        <div className={`step-node ${currentStep === 2 ? 'active' : ''} ${currentStep > 2 ? 'completed' : ''}`} aria-current={currentStep === 2 ? 'step' : undefined}>
+          <div className="step-number">{currentStep > 2 ? <Check size={16} /> : '02'}</div>
+          <span className="step-copy"><span className="step-label">{"Your Details"}</span></span>
         </div>
-        <div className="step-connector" />
-        <div className={`step-node ${currentStep === 3 ? 'active' : ''}`}>
-          <div className="step-number">3</div>
-          <span className="step-label">{"Relief Options"}</span>
+        <div className={`step-connector ${currentStep > 2 ? 'completed' : ''}`} aria-hidden />
+        <div className={`step-node ${currentStep === 3 ? 'active' : ''}`} aria-current={currentStep === 3 ? 'step' : undefined}>
+          <div className="step-number">{"03"}</div>
+          <span className="step-copy"><span className="step-label">{"Relief Options"}</span></span>
         </div>
       </div>
 
-      {currentStep === 1 && (
-        <div className="modern-card">
-          <h2 className="card-heading-lg">{"What disaster hit you?"}</h2>
+      <div className="assessment-workspace">
+        {currentStep === 1 && (
+        <div className="modern-card assessment-form-card">
+          <div className="assessment-section-heading">
+            <h2 className="card-heading-lg">{"What disaster hit you?"}</h2>
+          </div>
 
           <div className="disaster-grid" role="group" aria-label="Type of disaster">
             {DISASTERS.map(({ value, icon: Icon, title, description }) => {
@@ -277,7 +280,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
                   onClick={() => selectDisaster(value)}
                 >
                   <span className="disaster-card-icon" aria-hidden>
-                    <Icon size={22} strokeWidth={1.9} />
+                    <Icon size={24} strokeWidth={1.9} />
                   </span>
                   <span className="disaster-card-text">
                     <strong>{title}</strong>
@@ -291,11 +294,12 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             })}
           </div>
 
-          <div className="form-group" style={{ maxWidth: 280, marginTop: 20 }}>
-            <label className="form-label">
-              <Calendar size={15} /> {"Incident Date"}
+          <div className="form-group assessment-date-field">
+            <label className="form-label" htmlFor="assessment-incident-date">
+              <Calendar size={16} aria-hidden /> {"Incident Date"}
             </label>
             <input
+              id="assessment-incident-date"
               type="date"
               name="incidentDate"
               value={formData.incidentDate}
@@ -304,16 +308,16 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             />
           </div>
 
-          <div style={{ marginTop: 28, display: 'flex', justifyContent: 'flex-end' }}>
+          <div className="assessment-form-actions">
             <button type="button" className="btn btn-primary btn-lg" onClick={handleStep1Next}>
               {"Next"}
-              <ArrowRight size={16} />
+              <ArrowRight size={17} aria-hidden />
             </button>
           </div>
         </div>
-      )}
+          )}
 
-      {currentStep === 2 && loading && (
+          {currentStep === 2 && loading && (
         <div className="analyzing" role="status" aria-live="polite" aria-busy="true">
           <span className="sr-only">{"Analyzing your damage report. Please wait."}</span>
           <div className="modern-card results-card">
@@ -348,24 +352,24 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             ))}
           </div>
         </div>
-      )}
+          )}
 
-      {currentStep === 2 && (
-        <div className="modern-card" style={loading ? { display: 'none' } : undefined}>
-          <h2 className="card-heading-lg">{"How Would You Like to Detail the Damages?"}</h2>
+          {currentStep === 2 && (
+        <div className="modern-card assessment-details-card" style={loading ? { display: 'none' } : undefined}>
+          <h2 className="card-heading-lg">{"Describe the Damage"}</h2>
           
           {!inputMethod && (
             <div className="method-grid">
               <button type="button" className="method-card" onClick={() => setInputMethod('ai')}>
                 <Sparkles size={32} aria-hidden />
                 <strong>{"AI Smart Assistant"}</strong>
-                <p>{"Simply describe what happened in your own words. Our smart system will calculate the damage severity and estimated cost for you."}</p>
+                <p>{"Describe the damage in your own words. AI estimates severity and repair costs; optional photos can support the assessment."}</p>
                 <span className="method-action">{"Use Smart Assistant"}</span>
               </button>
               <button type="button" className="method-card" onClick={() => setInputMethod('manual')}>
                 <ClipboardList size={32} aria-hidden />
                 <strong>{"Manual Damage Checklist"}</strong>
-                <p>{"Prefer not to type? Tick what was damaged, say how badly, and give your estimated loss. Scored by fixed rules, with no AI involved."}</p>
+                <p>{"Select damaged items and severity, then use an automatic estimate or enter your own loss amount."}</p>
                 <span className="method-action">{"Use Checklist"}</span>
               </button>
             </div>
@@ -423,7 +427,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
               )}
 
               <details className="optional-details">
-                <summary>{"Applicant name and address"} · {"optional"}</summary>
+                <summary>{"Household Information"} · {"optional"}</summary>
                 <div className="form-grid" style={{ marginTop: 12 }}>
                   <div className="form-group">
                     <label className="form-label"><User size={15} /> {"Applicant Full Name"}</label>
@@ -470,9 +474,9 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             </div>
           )}
         </div>
-      )}
+          )}
 
-      {currentStep === 3 && result && (
+          {currentStep === 3 && result && (
         <div>
           <div className="modern-card results-card report">
             <header className="report-head">
@@ -541,7 +545,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
           </div>
 
           <div style={{ marginTop: 28 }}>
-            <h3 className="card-heading-lg" style={{ marginBottom: 8 }}>{"Aid programs you may qualify for"}</h3>
+            <h3 className="card-heading-lg assessment-results-heading">{"Review Available Assistance"}</h3>
             {eligibility.state === 'empty' ? (
               <p className="field-help">{"No program screening results are available for this assessment."}</p>
             ) : (
@@ -600,7 +604,8 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             )}
           </div>
         </div>
-      )}
+          )}
+        </div>
       {detailsProgram && (
         <ProgramDetailsDialog
           program={detailsProgram}

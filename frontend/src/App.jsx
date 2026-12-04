@@ -557,7 +557,10 @@ export default function App() {
 
         </main>
 
-        <Footer onNavigate={(tab) => { setWorkflowCaseId(''); setActiveTab(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+        <Footer
+          compact={activeTab === 'assessment'}
+          onNavigate={(tab) => { setWorkflowCaseId(''); setActiveTab(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+        />
       </div>
 
       <AuthModal

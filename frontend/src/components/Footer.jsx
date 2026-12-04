@@ -13,9 +13,9 @@ const CONTACTS = [
   { number: '143', tel: '143', label: 'Philippine Red Cross' }
 ];
 
-export default function Footer({ onNavigate }) {
+export default function Footer({ onNavigate, compact = false }) {
   return (
-    <footer className="site-footer no-print">
+    <footer className={`site-footer no-print${compact ? ' site-footer--compact' : ''}`}>
       <div className="site-footer-inner">
         <div className="site-footer-grid">
           <div className="site-footer-brand">

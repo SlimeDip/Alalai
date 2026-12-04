@@ -165,6 +165,7 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin, onAid
   const [applications, setApplications] = useState([]);
   const [sourceOther, setSourceOther] = useState(false);
   const [sourceMissing, setSourceMissing] = useState(false);
+  const [descriptionDrafts, setDescriptionDrafts] = useState({ CASH: '', IN_KIND: '' });
   const [records, setRecords] = useState([]);
   const [summary, setSummary] = useState({
     cash_total_php: 0,
@@ -234,10 +235,30 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin, onAid
     setForm((previous) => ({ ...previous, [field]: value }));
   };
 
+  const setAssistanceDescription = (value) => {
+    setDescriptionDrafts((previous) => ({ ...previous, [form.aid_type]: value }));
+    setField('assistance_description', value);
+  };
+
+  const changeAidType = (aidType) => {
+    setDescriptionDrafts((previous) => ({
+      ...previous,
+      [form.aid_type]: form.assistance_description
+    }));
+    setForm((previous) => ({
+      ...previous,
+      aid_type: aidType,
+      assistance_description: descriptionDrafts[aidType] || ''
+    }));
+  };
+
   const resetForm = () => {
     setForm({ ...emptyForm, case_id: caseFilter });
     setEditingId('');
     setSourceOther(false);
+    setSourceMissing(false);
+    setError('');
+    setDescriptionDrafts({ CASH: '', IN_KIND: '' });
   };
 
   const programSources = useMemo(
@@ -274,11 +295,17 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin, onAid
     }
   };
 
+  const handleSourceTextChange = (value) => {
+    setSourceMissing(false);
+    setError('');
+    setField('source', value);
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!form.source.trim()) {
       setSourceMissing(true);
-      setError('Choose or enter the source of this aid.');
+      setError('');
       return;
     }
     setSaving(true);
@@ -286,6 +313,7 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin, onAid
     const payload = {
       ...form,
       amount_php: form.aid_type === 'CASH' ? form.amount_php : '',
+      quantity: form.aid_type === 'IN_KIND' ? form.quantity : '',
       estimated_value_php: form.aid_type === 'IN_KIND' ? form.estimated_value_php : ''
     };
     try {
@@ -308,6 +336,10 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin, onAid
   const beginEdit = (record) => {
     setSourceOther(false);
     setEditingId(record.aid_id);
+    setDescriptionDrafts({
+      CASH: record.aid_type === 'CASH' ? record.assistance_description || '' : '',
+      IN_KIND: record.aid_type === 'IN_KIND' ? record.assistance_description || '' : ''
+    });
     setForm({
       case_id: record.case_id,
       aid_type: record.aid_type,
@@ -349,7 +381,10 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin, onAid
     <div className="aid-ledger">
       <div className="aid-ledger-head">
         <div>
-          <h1 className="card-heading-lg" style={{ marginBottom: 4 }}>{"Aid Received Ledger"}</h1>
+          <h1 className="card-heading-lg">{"Aid Received Ledger"}</h1>
+          <p className="aid-ledger-description">
+            {"Record and monitor the financial and material assistance your household has received."}
+          </p>
         </div>
       </div>
 
@@ -361,18 +396,18 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin, onAid
 
       <section className="aid-ledger-summary" aria-label={"Aid summary"}>
         <div className="aid-ledger-stat">
-          <span className="aid-ledger-stat-icon"><Wallet size={18} aria-hidden /></span>
+          <span className="aid-ledger-stat-icon is-cash"><Wallet size={19} aria-hidden /></span>
           <p>{php(summary.cash_total_php)}</p>
           <strong>{"Cash received"}</strong>
         </div>
         <div className="aid-ledger-stat">
-          <span className="aid-ledger-stat-icon"><Package size={18} aria-hidden /></span>
+          <span className="aid-ledger-stat-icon is-kind"><Package size={19} aria-hidden /></span>
           <p>{summary.in_kind_entries || 0}</p>
           <strong>{"In-kind entries"}</strong>
         </div>
         {summary.valued_in_kind_entries > 0 && (
           <div className="aid-ledger-stat">
-            <span className="aid-ledger-stat-icon"><HandCoins size={18} aria-hidden /></span>
+            <span className="aid-ledger-stat-icon is-value"><HandCoins size={19} aria-hidden /></span>
             <p>{php(summary.in_kind_estimated_value_php)}</p>
             <strong>{"In-kind value (recorded)"}</strong>
           </div>
@@ -384,114 +419,122 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin, onAid
           <h2><Plus size={16} aria-hidden /> {editingId ? "Edit aid record" : "Record aid received"}</h2>
           {editingId && <button type="button" className="btn btn-secondary btn-sm" onClick={resetForm}><X size={14} /> Cancel</button>}
         </div>
-        <div className="app-grid">
-          <label className="form-group">
-            <span className="form-label">{"Recovery case"} *</span>
-            <select className="form-select" required value={form.case_id} onChange={(event) => handleCaseChange(event.target.value)}>
-              <option value="">{"Select a saved recovery case"}</option>
-              {cases.map((item) => <option key={item.id} value={item.id}>{caseLabel(item)}</option>)}
-            </select>
-          </label>
-          <label className="form-group">
-            <span className="form-label">{"Assistance type"} *</span>
-            <select className="form-select" value={form.aid_type} onChange={(event) => setForm((previous) => ({
-              ...previous,
-              aid_type: event.target.value,
-              amount_php: '',
-              quantity: '',
-              estimated_value_php: ''
-            }))}>
-              <option value="CASH">{"Cash"}</option>
-              <option value="IN_KIND">{"In-kind"}</option>
-            </select>
-          </label>
-          <div className="form-group">
-            <label className="form-label" htmlFor="aid-source">{"Source / organization"} *</label>
-            {programSources.length > 0 ? (
-              <>
-                <SourcePicker
-                  id="aid-source"
-                  programs={programSources}
-                  receivedSources={receivedSources}
-                  value={form.source}
-                  isOther={sourceIsOther}
-                  invalid={sourceMissing}
-                  onSelect={handleSourceSelect}
-                />
-                {sourceIsOther && (
+        <div className="aid-ledger-field-group">
+          <div className="aid-ledger-group-head"><h3>{"Assistance information"}</h3></div>
+          <div className="app-grid aid-ledger-fields">
+            <label className="form-group">
+              <span className="form-label">{"Recovery case"} *</span>
+              <select className="form-select" required value={form.case_id} onChange={(event) => handleCaseChange(event.target.value)}>
+                <option value="">{"Select a saved recovery case"}</option>
+                {cases.map((item) => <option key={item.id} value={item.id}>{caseLabel(item)}</option>)}
+              </select>
+            </label>
+            <label className="form-group">
+              <span className="form-label">{"Assistance type"} *</span>
+              <select className="form-select" value={form.aid_type} onChange={(event) => changeAidType(event.target.value)}>
+                <option value="CASH">{"Cash"}</option>
+                <option value="IN_KIND">{"In-kind"}</option>
+              </select>
+            </label>
+            <div className="form-group">
+              <label className="form-label" htmlFor="aid-source">{"Source / organization"} *</label>
+              {programSources.length > 0 ? (
+                <>
+                  <SourcePicker
+                    id="aid-source"
+                    programs={programSources}
+                    receivedSources={receivedSources}
+                    value={form.source}
+                    isOther={sourceIsOther}
+                    invalid={sourceMissing}
+                    onSelect={handleSourceSelect}
+                  />
+                  {sourceIsOther && (
+                    <input
+                      className="form-input"
+                      style={{ marginTop: 8 }}
+                      required
+                      maxLength={200}
+                      autoFocus={sourceOther}
+                      aria-label="Other source or organization"
+                      placeholder="Type the source or organization"
+                      value={form.source}
+                      onChange={(event) => handleSourceTextChange(event.target.value)}
+                    />
+                  )}
+                </>
+              ) : (
+                <>
                   <input
+                    id="aid-source"
                     className="form-input"
-                    style={{ marginTop: 8 }}
                     required
                     maxLength={200}
-                    autoFocus={sourceOther}
-                    aria-label="Other source or organization"
-                    placeholder="Type the source or organization"
                     value={form.source}
-                    onChange={(event) => setField('source', event.target.value)}
+                    onChange={(event) => handleSourceTextChange(event.target.value)}
                   />
-                )}
+                  {form.case_id && (
+                    <p className="field-help">
+                      No applications are saved for this incident yet, so type the source.
+                    </p>
+                  )}
+                </>
+              )}
+              {sourceMissing && <p className="aid-ledger-field-error" role="alert">{"Choose or enter the source of this aid."}</p>}
+            </div>
+            <label className="form-group">
+              <span className="form-label">{"Date received"} *</span>
+              <input type="date" className="form-input" required value={form.received_on} onChange={(event) => setField('received_on', event.target.value)} />
+            </label>
+          </div>
+        </div>
+
+        <div className="aid-ledger-field-group">
+          <div className="aid-ledger-group-head"><h3>{"Assistance details"}</h3></div>
+          <div className="app-grid aid-ledger-fields">
+            {form.aid_type === 'CASH' ? (
+              <>
+                <label className="form-group">
+                  <span className="form-label">{"Cash amount (PHP)"} *</span>
+                  <MoneyInput className="form-input" required min="0.01" max="1000000000" value={form.amount_php} onChange={(event) => setField('amount_php', event.target.value)} />
+                </label>
+                <label className="form-group">
+                  <span className="form-label">{"Description (optional)"}</span>
+                  <input className="form-input" maxLength={300} value={form.assistance_description} onChange={(event) => setAssistanceDescription(event.target.value)} />
+                </label>
               </>
             ) : (
               <>
-                <input
-                  id="aid-source"
-                  className="form-input"
-                  required
-                  maxLength={200}
-                  value={form.source}
-                  onChange={(event) => setField('source', event.target.value)}
-                />
-                {form.case_id && (
-                  <p className="field-help">
-                    No applications are saved for this incident yet, so type the source.
-                  </p>
-                )}
+                <label className="form-group">
+                  <span className="form-label">{"Item, goods, or service"} *</span>
+                  <input className="form-input" required maxLength={300} value={form.assistance_description} onChange={(event) => setAssistanceDescription(event.target.value)} />
+                </label>
+                <label className="form-group">
+                  <span className="form-label">{"Quantity (optional)"}</span>
+                  <input className="form-input" maxLength={120} value={form.quantity} onChange={(event) => setField('quantity', event.target.value)} />
+                </label>
+                <label className="form-group">
+                  <span className="form-label">{"Estimated value in PHP (optional)"}</span>
+                  <MoneyInput className="form-input" min="0" max="1000000000" value={form.estimated_value_php} onChange={(event) => setField('estimated_value_php', event.target.value)} />
+                </label>
               </>
             )}
+            <label className="form-group">
+              <span className="form-label">{"Notes (optional)"}</span>
+              <input className="form-input" maxLength={2000} value={form.notes} onChange={(event) => setField('notes', event.target.value)} />
+            </label>
           </div>
-          <label className="form-group">
-            <span className="form-label">{"Date received"} *</span>
-            <input type="date" className="form-input" required value={form.received_on} onChange={(event) => setField('received_on', event.target.value)} />
-          </label>
-          {form.aid_type === 'CASH' ? (
-            <>
-              <label className="form-group">
-                <span className="form-label">{"Cash amount (PHP)"} *</span>
-                <MoneyInput className="form-input" required min="0.01" max="1000000000" value={form.amount_php} onChange={(event) => setField('amount_php', event.target.value)} />
-              </label>
-              <label className="form-group">
-                <span className="form-label">{"Description (optional)"}</span>
-                <input className="form-input" maxLength={300} value={form.assistance_description} onChange={(event) => setField('assistance_description', event.target.value)} />
-              </label>
-            </>
-          ) : (
-            <>
-              <label className="form-group">
-                <span className="form-label">{"Item, goods, or service"} *</span>
-                <input className="form-input" required maxLength={300} value={form.assistance_description} onChange={(event) => setField('assistance_description', event.target.value)} />
-              </label>
-              <label className="form-group">
-                <span className="form-label">{"Quantity (optional)"}</span>
-                <input className="form-input" maxLength={120} value={form.quantity} onChange={(event) => setField('quantity', event.target.value)} />
-              </label>
-              <label className="form-group">
-                <span className="form-label">{"Estimated value in PHP (optional)"}</span>
-                <MoneyInput className="form-input" min="0" max="1000000000" value={form.estimated_value_php} onChange={(event) => setField('estimated_value_php', event.target.value)} />
-              </label>
-            </>
-          )}
-          <label className="form-group">
-            <span className="form-label">{"Notes (optional)"}</span>
-            <input className="form-input" maxLength={2000} value={form.notes} onChange={(event) => setField('notes', event.target.value)} />
-          </label>
         </div>
         <div className="aid-ledger-form-actions">
+          <p className="aid-ledger-save-help">
+            {cases.length === 0 && !loading
+              ? "Save a recovery case before tracking assistance."
+              : "Fields marked * are required."}
+          </p>
           <button type="submit" className="btn btn-primary" disabled={saving || !cases.length}>
             {saving ? "Saving…" : editingId ? "Save changes" : "Save aid record"}
           </button>
         </div>
-        {cases.length === 0 && !loading && <p className="card-subheading">{"Save an account-backed recovery case before tracking a program."}</p>}
       </form>
 
       <section className="aid-ledger-history">
@@ -520,34 +563,67 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin, onAid
             </select>
           </label>
         </div>
-        {visibleRecords.length === 0 ? (
-          <div className="empty-state">{"No aid received has been recorded yet."}</div>
+        {loading ? (
+          <div className="aid-ledger-empty" role="status">{"Loading aid records…"}</div>
+        ) : visibleRecords.length === 0 ? (
+          <div className="aid-ledger-empty" role="status">
+            <span className="aid-ledger-empty-icon"><HandCoins size={21} aria-hidden /></span>
+            <h3>{records.length === 0 && !caseFilter ? "No assistance records yet" : "No records match the selected filters"}</h3>
+            <p>
+              {records.length === 0 && !caseFilter
+                ? "Assistance you record will appear here, ready for you to review."
+                : "Try changing the recovery case or assistance type filters."}
+            </p>
+          </div>
         ) : (
-          <div className="aid-ledger-records">
-            {visibleRecords.map((record) => (
-              <article key={record.aid_id} className="aid-ledger-record">
-                <span className={`aid-ledger-record-icon ${record.aid_type === 'CASH' ? 'is-cash' : 'is-kind'}`}>
-                  {record.aid_type === 'CASH' ? <Wallet size={18} aria-hidden /> : <Package size={18} aria-hidden />}
-                </span>
-                <div className="aid-ledger-record-main">
-                  <h3>{record.assistance_description || "Cash"}</h3>
-                  <p>{record.source} · {record.received_on}{record.aid_type !== 'CASH' && record.quantity ? ` · ${"Quantity"}: ${record.quantity}` : ''}</p>
-                  {record.notes && <p className="aid-ledger-record-notes">{record.notes}</p>}
-                </div>
-                <div className="aid-ledger-record-side">
-                  <strong>
-                    {record.aid_type === 'CASH'
-                      ? php(record.amount_php)
-                      : record.estimated_value_php != null ? php(record.estimated_value_php) : '—'}
-                  </strong>
-                  {record.aid_type !== 'CASH' && record.estimated_value_php != null && <span>{"Estimated value"}</span>}
-                  <div className="record-actions">
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => beginEdit(record)} aria-label={"Edit"}><Pencil size={14} /></button>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDelete(record)} aria-label={"Delete"}><Trash2 size={14} /></button>
+          <div className="aid-ledger-records" role="table" aria-label="Aid records">
+            <div className="aid-ledger-record aid-ledger-record-heading" role="row">
+              <span role="columnheader">{"Date received"}</span>
+              <span role="columnheader">{"Recovery case"}</span>
+              <span role="columnheader">{"Assistance"}</span>
+              <span role="columnheader">{"Amount / value"}</span>
+              <span role="columnheader">{"Actions"}</span>
+            </div>
+            {visibleRecords.map((record) => {
+              const recoveryCase = cases.find((item) => item.id === record.case_id);
+              return (
+                <div key={record.aid_id} className="aid-ledger-record" role="row">
+                  <div className="aid-ledger-record-date" role="cell">
+                    <span className="aid-ledger-mobile-label">{"Date received"}</span>
+                    <time dateTime={record.received_on}>{record.received_on}</time>
+                  </div>
+                  <div className="aid-ledger-record-case" role="cell">
+                    <span className="aid-ledger-mobile-label">{"Recovery case"}</span>
+                    <strong>{recoveryCase ? caseLabel(recoveryCase) : record.case_id}</strong>
+                  </div>
+                  <div className="aid-ledger-record-main" role="cell">
+                    <span className="aid-ledger-mobile-label">{"Assistance"}</span>
+                    <span className={`aid-ledger-type ${record.aid_type === 'CASH' ? 'is-cash' : 'is-kind'}`}>
+                      {record.aid_type === 'CASH' ? "Cash" : "In-kind"}
+                    </span>
+                    <h3>{record.assistance_description || "Cash assistance"}</h3>
+                    <p>{record.source}{record.aid_type !== 'CASH' && record.quantity ? ` · ${"Quantity"}: ${record.quantity}` : ''}</p>
+                    {record.notes && <p className="aid-ledger-record-notes">{record.notes}</p>}
+                  </div>
+                  <div className="aid-ledger-record-value" role="cell">
+                    <span className="aid-ledger-mobile-label">{"Amount / value"}</span>
+                    <strong>
+                      {record.aid_type === 'CASH'
+                        ? php(record.amount_php)
+                        : record.estimated_value_php != null ? php(record.estimated_value_php) : '—'}
+                    </strong>
+                    {record.aid_type !== 'CASH' && record.estimated_value_php != null && <span>{"Estimated value"}</span>}
+                  </div>
+                  <div className="aid-ledger-record-actions" role="cell">
+                    <span className="aid-ledger-mobile-label">{"Actions"}</span>
+                    <div className="record-actions">
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => beginEdit(record)} aria-label={`Edit ${record.assistance_description || 'aid record'}`}><Pencil size={14} /></button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDelete(record)} aria-label={`Delete ${record.assistance_description || 'aid record'}`}><Trash2 size={14} /></button>
+                    </div>
                   </div>
                 </div>
-              </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
