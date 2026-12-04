@@ -23,6 +23,11 @@ export default function Header({
   }, []);
 
   const toggleTheme = () => {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => root.classList.remove('theme-switching'));
+    });
     setIsDarkMode((prev) => {
       const newTheme = !prev;
       if (newTheme) {
@@ -52,7 +57,7 @@ export default function Header({
   ];
 
   const secondaryNavItems = [
-    { id: 'cases', label: "Recovery Cases" },
+    { id: 'cases', label: "My Case" },
     { id: 'saved', label: "Saved Applications" },
     { id: 'aid', label: "Aid Ledger" }
   ];
@@ -86,6 +91,7 @@ export default function Header({
               key={item.id}
               type="button"
               className={`navbar-link ${activeTab === item.id ? 'active' : ''}`}
+              aria-current={activeTab === item.id ? 'page' : undefined}
               onClick={() => handleNavClick(item.id)}
             >
               {item.label}
@@ -98,6 +104,7 @@ export default function Header({
               onClick={() => setMoreMenuOpen(!moreMenuOpen)}
               aria-expanded={moreMenuOpen}
               aria-haspopup="menu"
+              aria-current={secondaryTabActive ? 'page' : undefined}
             >
               {"More"}
               <ChevronDown size={15} aria-hidden="true" />
@@ -162,7 +169,9 @@ export default function Header({
             type="button"
             className="mobile-menu-toggle"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            aria-label="Menu"
+            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-navigation-drawer"
           >
             <Menu size={20} />
           </button>
@@ -171,7 +180,7 @@ export default function Header({
 
       {mobileMenuOpen && (
         <div className="mobile-drawer-overlay" style={{ display: 'block' }} onClick={() => setMobileMenuOpen(false)}>
-          <div className="mobile-drawer" onClick={(e) => e.stopPropagation()}>
+          <div className="mobile-drawer" id="mobile-navigation-drawer" onClick={(e) => e.stopPropagation()}>
             <div className="mobile-drawer-top">
               <div className="brand-logo"><BrandLogo /></div>
               <button type="button" onClick={() => setMobileMenuOpen(false)} className="icon-btn" aria-label="Close menu">
@@ -184,6 +193,7 @@ export default function Header({
                   key={item.id}
                   type="button"
                   className={`navbar-link ${activeTab === item.id ? 'active' : ''}`}
+                  aria-current={activeTab === item.id ? 'page' : undefined}
                   onClick={() => handleNavClick(item.id)}
                 >
                   {item.label}

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import fs from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +9,135 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { after, before, test } from 'node:test';
 import Database from 'better-sqlite3';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureLifecycleLockDatabase } from '../services/documentLifecycleLock.js';
+
+// These tables are no longer created or read by the app (cases, applications and aid live in
+// Firestore). Several raw-SQL steps below still target them, so they are created here to keep
+// those steps behaving as before. Rewrite those steps against the API, then delete this.
+const LEGACY_TEST_SCHEMA = `
+    CREATE TABLE IF NOT EXISTS recovery_cases (
+      case_id TEXT PRIMARY KEY,
+      user_id TEXT,
+      applicant_name TEXT,
+      contact_number TEXT,
+      disaster_type TEXT NOT NULL,
+      incident_date TEXT,
+      province TEXT NOT NULL,
+      city_municipality TEXT NOT NULL,
+      barangay TEXT NOT NULL,
+      purok_street TEXT,
+      severity_level TEXT NOT NULL,
+      severity_score INTEGER DEFAULT 0,
+      estimated_cost_min REAL DEFAULT 0,
+      estimated_cost_max REAL DEFAULT 0,
+      damage_summary TEXT DEFAULT '',
+      damage_categories TEXT NOT NULL DEFAULT '[]',
+      urgency TEXT DEFAULT 'standard',
+      suggested_actions TEXT DEFAULT '[]',
+      recommended_subsidies TEXT NOT NULL DEFAULT '[]',
+      eligibility_results TEXT,
+      safety_precautions TEXT NOT NULL DEFAULT '[]',
+      status TEXT DEFAULT 'OPEN',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      closed_at DATETIME,
+      FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS loss_records (
+      loss_record_id TEXT PRIMARY KEY,
+      case_id TEXT NOT NULL,
+      item_name TEXT NOT NULL,
+      item_category TEXT NOT NULL,
+      condition TEXT NOT NULL,
+      loss_type TEXT NOT NULL,
+      estimated_loss_php REAL NOT NULL DEFAULT 0,
+      description TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (case_id) REFERENCES recovery_cases(case_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS recovery_plans (
+      plan_id TEXT PRIMARY KEY,
+      case_id TEXT NOT NULL,
+      category TEXT NOT NULL,
+      estimated_cost_php REAL NOT NULL DEFAULT 0,
+      priority_level TEXT NOT NULL,
+      status TEXT DEFAULT 'PENDING',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (case_id) REFERENCES recovery_cases(case_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS applications (
+      application_id TEXT PRIMARY KEY,
+      case_id TEXT REFERENCES recovery_cases(case_id) ON DELETE SET NULL,
+      user_id TEXT REFERENCES users(user_id) ON DELETE SET NULL,
+      reference_number TEXT UNIQUE NOT NULL,
+      application_name TEXT,
+      applicant_name TEXT NOT NULL,
+      applicant_age INTEGER,
+      birth_date TEXT,
+      sex TEXT,
+      civil_status TEXT,
+      contact_number TEXT,
+      valid_id_type TEXT,
+      valid_id_number TEXT,
+      occupation TEXT,
+      beneficiary_category TEXT,
+      representative_name TEXT,
+      representative_relationship TEXT,
+      representative_contact TEXT,
+      barangay_certificate_reference TEXT,
+      spouse_name TEXT,
+      children_count TEXT,
+      province TEXT NOT NULL,
+      city_municipality TEXT NOT NULL,
+      barangay TEXT NOT NULL,
+      purok_street TEXT,
+      household_members_count INTEGER DEFAULT 1,
+      household_members_detail TEXT, -- JSON array
+      disaster_type TEXT NOT NULL,
+      incident_date TEXT,
+      damage_level TEXT NOT NULL,
+      damage_summary TEXT NOT NULL,
+      applied_subsidies TEXT NOT NULL, -- JSON array of subsidy IDs/titles
+      estimated_damage_php REAL,
+      requested_amount_php REAL,
+      declared_needs TEXT,
+      rsbsa_number TEXT,
+      agricultural_activity TEXT,
+      farm_fishery_location TEXT,
+      land_tenure TEXT,
+      pcic_policy_number TEXT,
+      sworn_attestation INTEGER DEFAULT 1,
+      status TEXT DEFAULT '', -- Optional application workflow status
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS aid_ledger (
+      aid_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      case_id TEXT NOT NULL REFERENCES recovery_cases(case_id) ON DELETE CASCADE,
+      aid_type TEXT NOT NULL CHECK (aid_type IN ('CASH', 'IN_KIND')),
+      assistance_description TEXT NOT NULL DEFAULT '',
+      amount_php REAL,
+      quantity TEXT NOT NULL DEFAULT '',
+      estimated_value_php REAL,
+      source TEXT NOT NULL,
+      received_on TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      CHECK (
+        (aid_type = 'CASH' AND amount_php > 0 AND estimated_value_php IS NULL)
+        OR
+        (aid_type = 'IN_KIND' AND amount_php IS NULL
+          AND (estimated_value_php IS NULL OR estimated_value_php >= 0))
+      )
+    );
+`;
 
 let serverProcess;
 let database;
@@ -27,10 +154,7 @@ let secondTrackedId;
 let reminderId;
 let cashAidId;
 let inKindAidId;
-let photoDocumentId;
-let photoStoredName;
 let temporaryDirectory;
-let privateDocumentDirectory;
 const nativeFetch = globalThis.fetch;
 
 globalThis.fetch = (input, init = {}) => {
@@ -52,30 +176,6 @@ async function unusedPort() {
     listener.close((error) => (error ? reject(error) : resolve()));
   });
   return port;
-}
-
-async function uploadDocument({
-  filename,
-  bytes,
-  mediaType,
-  caseId: documentCaseId = caseId,
-  applicationId = ''
-}) {
-  const form = new FormData();
-  form.append('case_id', documentCaseId);
-  if (applicationId) form.append('application_id', applicationId);
-  form.append('category', 'DAMAGE_PHOTO');
-  form.append('description', 'Test supporting photo');
-  form.append('document', new Blob([bytes], { type: mediaType }), filename);
-  const response = await fetch(`${baseUrl}/api/documents`, {
-    method: 'POST',
-    headers: {
-      Cookie: cookie,
-      'X-CSRF-Token': csrfToken
-    },
-    body: form
-  });
-  return { response, result: await response.json() };
 }
 
 async function api(pathname, { method = 'GET', body, session = true, token = csrfToken } = {}) {
@@ -130,61 +230,6 @@ async function register(email) {
 before(async () => {
   temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'alalai-app-test-'));
   const databasePath = path.join(temporaryDirectory, 'isolated.sqlite');
-  privateDocumentDirectory = path.join(temporaryDirectory, 'private-documents');
-  const legacyDatabase = new Database(databasePath);
-  legacyDatabase.exec(`
-    CREATE TABLE applications (
-      application_id TEXT PRIMARY KEY,
-      case_id TEXT,
-      user_id TEXT,
-      reference_number TEXT UNIQUE NOT NULL,
-      applicant_name TEXT NOT NULL,
-      applicant_age INTEGER,
-      civil_status TEXT,
-      contact_number TEXT,
-      valid_id_type TEXT,
-      valid_id_number TEXT,
-      province TEXT NOT NULL,
-      city_municipality TEXT NOT NULL,
-      barangay TEXT NOT NULL,
-      purok_street TEXT,
-      household_members_count INTEGER DEFAULT 1,
-      household_members_detail TEXT,
-      disaster_type TEXT NOT NULL,
-      incident_date TEXT,
-      damage_level TEXT NOT NULL,
-      damage_summary TEXT NOT NULL,
-      applied_subsidies TEXT NOT NULL,
-      estimated_damage_php REAL,
-      requested_amount_php REAL,
-      declared_needs TEXT,
-      sworn_attestation INTEGER DEFAULT 1,
-      status TEXT DEFAULT 'DRAFT',
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
-  legacyDatabase.prepare(`
-    INSERT INTO applications (
-      application_id, reference_number, applicant_name, province,
-      city_municipality, barangay, disaster_type, damage_level,
-      damage_summary, applied_subsidies
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    'APP-LEGACY-TEST',
-    'LEGACY-REFERENCE-1',
-    'Legacy Resident',
-    'Leyte',
-    'Tacloban',
-    'Barangay 1',
-    'Typhoon',
-    'Low',
-    'Existing saved application',
-    '[]'
-  );
-  legacyDatabase.close();
-  fs.mkdirSync(privateDocumentDirectory);
-  ensureLifecycleLockDatabase(privateDocumentDirectory);
   const port = await unusedPort();
   baseUrl = `http://127.0.0.1:${port}`;
   serverProcess = spawn(process.execPath, [
@@ -197,9 +242,7 @@ before(async () => {
       ...process.env,
       PORT: String(port),
       DISASTER_RELIEF_DB_PATH: databasePath,
-      PRIVATE_DOCUMENTS_DIR: privateDocumentDirectory,
       NODE_ENV: 'test',
-      FIREBASE_STORAGE_BUCKET: '',
       FIREBASE_PROJECT_ID: 'alalai-test-project',
       ALALAI_E2E_TEST_ROOT: temporaryDirectory,
       ALALAI_E2E_BACKEND_DIR: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
@@ -231,15 +274,7 @@ before(async () => {
   assert.equal(ready, true, `isolated test API server did not start: ${serverOutput}`);
 
   database = new Database(databasePath);
-  const preservedLegacy = database.prepare(`
-    SELECT applicant_name, reference_number, damage_summary, birth_date, rsbsa_number
-    FROM applications WHERE application_id = ?
-  `).get('APP-LEGACY-TEST');
-  assert.equal(preservedLegacy.applicant_name, 'Legacy Resident');
-  assert.equal(preservedLegacy.reference_number, 'LEGACY-REFERENCE-1');
-  assert.equal(preservedLegacy.damage_summary, 'Existing saved application');
-  assert.equal(preservedLegacy.birth_date, null);
-  assert.equal(preservedLegacy.rsbsa_number, null);
+  database.exec(LEGACY_TEST_SCHEMA);
   const firstUser = await register('first@example.test');
   userId = firstUser.userId;
   cookie = firstUser.cookie;
@@ -893,226 +928,6 @@ test('aid ledger separates cash and in-kind totals and enforces validation and o
   const afterCashDelete = await api(`/api/aid?case_id=${caseId}`);
   assert.equal(afterCashDelete.result.summary.cash_total_php, 0);
   assert.equal(afterCashDelete.result.summary.in_kind_entries, 2);
-});
-
-test('document vault validates file content, protects ownership, and securely downloads and deletes files', async () => {
-  const pngBytes = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5WQAAAAASUVORK5CYII=',
-    'base64'
-  );
-  const uploaded = await uploadDocument({
-    filename: 'damage-photo.png',
-    bytes: pngBytes,
-    mediaType: 'image/png',
-    applicationId: secondApplicationId
-  });
-  assert.equal(uploaded.response.status, 201);
-  const photo = uploaded.result.data;
-  photoDocumentId = photo.document_id;
-  photoStoredName = photo.stored_name;
-  assert.equal(photo.media_type, 'image/png');
-  assert.equal(photo.original_filename, 'damage-photo.png');
-  assert.match(photo.stored_name, /^DOC-[0-9a-f-]+\.png$/);
-  assert.equal(fs.existsSync(path.join(privateDocumentDirectory, photo.stored_name)), true);
-
-  const listed = await fetch(`${baseUrl}/api/documents?case_id=${caseId}`, {
-    headers: { Cookie: cookie }
-  });
-  const listing = await listed.json();
-  assert.equal(listing.data.length, 1);
-  assert.equal(listing.data[0].document_id, photo.document_id);
-
-  const preview = await fetch(`${baseUrl}/api/documents/${photo.document_id}/preview`, {
-    headers: { Cookie: cookie }
-  });
-  assert.equal(preview.status, 200);
-  assert.equal(preview.headers.get('content-type'), 'image/png');
-  assert.match(preview.headers.get('content-disposition'), /^inline;/);
-  assert.deepEqual(Buffer.from(await preview.arrayBuffer()), pngBytes);
-
-  const download = await fetch(`${baseUrl}/api/documents/${photo.document_id}/download`, {
-    headers: { Cookie: cookie }
-  });
-  assert.equal(download.status, 200);
-  assert.match(download.headers.get('content-disposition'), /^attachment;/);
-
-  const metadataUpdate = await fetch(`${baseUrl}/api/documents/${photo.document_id}`, {
-    method: 'PUT',
-    headers: {
-      Cookie: cookie,
-      'X-CSRF-Token': csrfToken,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      category: 'SUPPORTING',
-      description: 'Updated test document'
-    })
-  });
-  assert.equal(metadataUpdate.status, 200);
-  assert.equal((await metadataUpdate.json()).data.category, 'SUPPORTING');
-
-  const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n');
-  const uploadedPdf = await uploadDocument({
-    filename: 'receipt.pdf',
-    bytes: pdfBytes,
-    mediaType: 'application/pdf'
-  });
-  assert.equal(uploadedPdf.response.status, 201);
-  const pdfPreview = await fetch(`${baseUrl}/api/documents/${uploadedPdf.result.data.document_id}/preview`, {
-    headers: { Cookie: cookie }
-  });
-  assert.equal(pdfPreview.status, 415);
-
-  const invalidContent = await uploadDocument({
-    filename: 'not-an-image.png',
-    bytes: Buffer.from('not a PNG image'),
-    mediaType: 'image/png'
-  });
-  assert.equal(invalidContent.response.status, 400);
-
-  const unsupported = await uploadDocument({
-    filename: 'notes.txt',
-    bytes: Buffer.from('plain text'),
-    mediaType: 'text/plain'
-  });
-  assert.equal(unsupported.response.status, 400);
-
-  const oversized = await uploadDocument({
-    filename: 'too-large.png',
-    bytes: Buffer.alloc(10 * 1024 * 1024 + 1, 0),
-    mediaType: 'image/png'
-  });
-  assert.equal(oversized.response.status, 400);
-
-  const unauthorizedDownload = await fetch(`${baseUrl}/api/documents/${photo.document_id}/download`, {
-    headers: { Cookie: secondUserSession.cookie }
-  });
-  assert.equal(unauthorizedDownload.status, 404);
-  const unauthorizedDelete = await fetch(`${baseUrl}/api/documents/${photo.document_id}`, {
-    method: 'DELETE',
-    headers: {
-      Cookie: secondUserSession.cookie,
-      'X-CSRF-Token': secondUserSession.csrfToken
-    }
-  });
-  assert.equal(unauthorizedDelete.status, 404);
-  assert.equal(database.prepare('SELECT 1 FROM recovery_documents WHERE document_id = ?')
-    .get(photo.document_id) != null, true);
-  assert.equal(fs.existsSync(path.join(privateDocumentDirectory, photo.stored_name)), true);
-  const unauthorizedList = await fetch(`${baseUrl}/api/documents?case_id=${caseId}`, {
-    headers: { Cookie: secondUserSession.cookie }
-  });
-  assert.equal(unauthorizedList.status, 404);
-
-  const deleted = await fetch(`${baseUrl}/api/documents/${uploadedPdf.result.data.document_id}`, {
-    method: 'DELETE',
-    headers: { Cookie: cookie, 'X-CSRF-Token': csrfToken }
-  });
-  assert.equal(deleted.status, 200);
-  assert.equal(fs.existsSync(path.join(privateDocumentDirectory, uploadedPdf.result.data.stored_name)), false);
-  const afterDelete = await fetch(`${baseUrl}/api/documents/${uploadedPdf.result.data.document_id}/download`, {
-    headers: { Cookie: cookie }
-  });
-  assert.equal(afterDelete.status, 404);
-});
-
-test('document downloads and previews reject a symlinked stored file', async (t) => {
-  const documentPath = path.join(privateDocumentDirectory, photoStoredName);
-  const backupPath = `${documentPath}.original`;
-  const outsidePath = path.join(temporaryDirectory, 'outside-preview.png');
-  const outsideContents = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5WQAAAAASUVORK5CYII=',
-    'base64'
-  );
-  fs.writeFileSync(outsidePath, outsideContents);
-  fs.renameSync(documentPath, backupPath);
-  try {
-    fs.symlinkSync(outsidePath, documentPath, process.platform === 'win32' ? 'file' : undefined);
-  } catch (error) {
-    fs.renameSync(backupPath, documentPath);
-    if (process.platform === 'win32' && ['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) {
-      t.skip('The current Windows account cannot create a file symlink.');
-      return;
-    }
-    throw error;
-  }
-
-  try {
-    const download = await fetch(`${baseUrl}/api/documents/${photoDocumentId}/download`, {
-      headers: { Cookie: cookie }
-    });
-    const preview = await fetch(`${baseUrl}/api/documents/${photoDocumentId}/preview`, {
-      headers: { Cookie: cookie }
-    });
-    assert.equal(download.status, 500);
-    assert.equal(preview.status, 500);
-    assert.deepEqual(fs.readFileSync(outsidePath), outsideContents);
-  } finally {
-    fs.unlinkSync(documentPath);
-    fs.renameSync(backupPath, documentPath);
-  }
-});
-
-test('download and preview routes reject invalid stored paths', async () => {
-  const invalidDocumentId = 'DOC-INVALID-PRIVATE-PATH';
-  database.prepare(`
-    INSERT INTO recovery_documents (
-      document_id, user_id, case_id, application_id, original_filename,
-      stored_name, media_type, file_size, category, description
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    invalidDocumentId,
-    userId,
-    caseId,
-    applicationId,
-    'invalid.png',
-    '..\\outside.png',
-    'image/png',
-    10,
-    'OTHER',
-    ''
-  );
-  try {
-    const download = await fetch(`${baseUrl}/api/documents/${invalidDocumentId}/download`, {
-      headers: { Cookie: cookie }
-    });
-    const preview = await fetch(`${baseUrl}/api/documents/${invalidDocumentId}/preview`, {
-      headers: { Cookie: cookie }
-    });
-    assert.equal(download.status, 500);
-    assert.equal(preview.status, 500);
-  } finally {
-    database.prepare('DELETE FROM recovery_documents WHERE document_id = ?').run(invalidDocumentId);
-  }
-});
-
-test('document storage failures return an error without inserting a database record', async () => {
-  const pngBytes = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5WQAAAAASUVORK5CYII=',
-    'base64'
-  );
-  const existing = await fetch(`${baseUrl}/api/documents?case_id=${caseId}`, {
-    headers: { Cookie: cookie }
-  });
-  const existingRows = (await existing.json()).data;
-  const displacedDirectory = `${privateDocumentDirectory}-backup`;
-  fs.renameSync(privateDocumentDirectory, displacedDirectory);
-  fs.writeFileSync(privateDocumentDirectory, 'not a directory');
-  try {
-    const failed = await uploadDocument({
-      filename: 'storage-failure.png',
-      bytes: pngBytes,
-      mediaType: 'image/png'
-    });
-    assert.equal(failed.response.status, 500);
-  } finally {
-    fs.unlinkSync(privateDocumentDirectory);
-    fs.renameSync(displacedDirectory, privateDocumentDirectory);
-  }
-  const afterFailure = await fetch(`${baseUrl}/api/documents?case_id=${caseId}`, {
-    headers: { Cookie: cookie }
-  });
-  assert.equal((await afterFailure.json()).data.length, existingRows.length);
 });
 
 test('account application writes reject requests without a valid authenticated session', async () => {

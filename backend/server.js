@@ -25,10 +25,11 @@ const frontendDist = path.resolve(
   '../frontend/dist'
 );
 
-// Behind a reverse proxy, set TRUST_PROXY (e.g. "1") so rate limits see the real client IP.
-if (process.env.TRUST_PROXY) {
-  const hops = Number(process.env.TRUST_PROXY);
-  app.set('trust proxy', Number.isInteger(hops) ? hops : process.env.TRUST_PROXY);
+// Production deployments run behind a reverse proxy; allow TRUST_PROXY to override the hop count.
+const trustProxy = process.env.TRUST_PROXY || (process.env.NODE_ENV === 'production' ? '1' : undefined);
+if (trustProxy) {
+  const hops = Number(trustProxy);
+  app.set('trust proxy', Number.isInteger(hops) ? hops : trustProxy);
 }
 app.disable('x-powered-by');
 

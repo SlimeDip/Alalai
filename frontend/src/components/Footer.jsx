@@ -1,3 +1,4 @@
+import { Phone } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 
 const LINKS = [
@@ -7,29 +8,51 @@ const LINKS = [
   { id: 'saved', label: 'Saved Applications' }
 ];
 
-export default function Footer({ onNavigate }) {
+const CONTACTS = [
+  { number: '911', tel: '911', label: 'National Emergency Hotline' },
+  { number: '143', tel: '143', label: 'Philippine Red Cross' }
+];
+
+export default function Footer({ onNavigate, compact = false }) {
   return (
-    <footer className="site-footer no-print">
-      <div className="site-footer-grid">
-        <div className="site-footer-brand">
-          <BrandLogo variant="icon" />
-          <strong>Alalai</strong>
-          <p>Prepare. Apply. Recover.</p>
+    <footer className={`site-footer no-print${compact ? ' site-footer--compact' : ''}`}>
+      <div className="site-footer-inner">
+        <div className="site-footer-grid">
+          <div className="site-footer-brand">
+            <BrandLogo variant="wordmark" />
+            <p className="site-footer-description">
+              Helping individuals and households document losses, explore possible assistance,
+              and organize their disaster recovery journey.
+            </p>
+            <p className="site-footer-tagline">Prepare. Apply. Recover.</p>
+          </div>
+
+          <nav aria-label="Footer" className="site-footer-col">
+            <h2>Explore</h2>
+            {LINKS.map((l) => (
+              <button type="button" key={l.id} onClick={() => onNavigate(l.id)}>{l.label}</button>
+            ))}
+          </nav>
+
+          <div className="site-footer-col">
+            <h2>Emergency Contacts</h2>
+            {CONTACTS.map((c) => (
+              <a
+                key={c.tel}
+                className="site-footer-contact"
+                href={`tel:${c.tel}`}
+                aria-label={`Call ${c.label} at ${c.number}`}
+              >
+                <Phone size={16} aria-hidden />
+                <span>
+                  <strong>{c.number}</strong>
+                  <small>{c.label}</small>
+                </span>
+              </a>
+            ))}
+          </div>
         </div>
-        <nav aria-label="Footer" className="site-footer-col">
-          <h2>Explore</h2>
-          {LINKS.map((l) => (
-            <button type="button" key={l.id} onClick={() => onNavigate(l.id)}>{l.label}</button>
-          ))}
-        </nav>
-        <div className="site-footer-col">
-          <h2>In an emergency</h2>
-          <p>National Emergency Hotline: <strong>911</strong></p>
-          <p>Philippine Red Cross: <strong>143</strong></p>
-        </div>
-      </div>
-      <div className="site-footer-legal">
-        <span>© {new Date().getFullYear()} Alalai. Independent and not affiliated with any government agency.</span>
+
       </div>
     </footer>
   );

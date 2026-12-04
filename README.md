@@ -113,9 +113,9 @@ saved records after verifying both sessions.
 
 The backend service account needs the **Cloud Datastore User**
 (`roles/datastore.user`) role on the Firebase project to read and write Cloud
-Firestore. Browser clients do not access the database directly;
-keep the Admin credential private. Since the backend uses the Admin SDK,
-Firestore and Storage Security Rules can deny direct client access:
+Firestore. Browser clients do not access the database directly; keep the Admin credential
+private. Since the backend uses the Admin SDK, Firestore Security Rules can deny
+direct client access:
 
 ```text
 rules_version = '2';
@@ -128,21 +128,9 @@ service cloud.firestore {
 }
 ```
 
-```text
-rules_version = '2';
-service firebase.storage {
-  match /b/{bucket}/o {
-    match /{allPaths=**} {
-      allow read, write: if false;
-    }
-  }
-}
-```
-
-SQLite is retained only for Firebase-to-application account identity mapping
-and private document metadata. Existing SQLite recovery cases, applications,
-and aid entries are not automatically copied; new account data is stored in
-Firebase.
+SQLite is retained only for Firebase-to-application account identity mapping.
+Existing SQLite recovery cases, applications, and aid entries are not
+automatically copied; new account data is stored in Firebase.
 
 ### Configure Gemini
 
@@ -194,10 +182,11 @@ the same origin, and checks `/api/health`.
 5. Wait for the deploy, then open the service's `onrender.com` URL.
 
 The Blueprint uses a paid Starter web service and a 1 GB persistent disk mounted
-at `/var/data` for SQLite account identity mapping and private document metadata.
-User recovery data and photos are stored in Firebase. Render's free web services
-use ephemeral storage, so keep the configured persistent disk if local identity
-and document metadata must survive deploys and restarts.
+at `/var/data` for SQLite account identity mapping. User recovery data is stored
+in Firebase. Assessment photos are processed for the assessment request only and
+are not saved. Render's free web services use ephemeral storage, so keep the
+configured persistent disk if local identity data must survive deploys and
+restarts.
 
 ## Keep the catalog trustworthy
 
@@ -217,5 +206,6 @@ backend/   Express API, SQLite schema, routes, and services
 In development, Vite serves the frontend and proxies `/api` to Express. In
 production, Express serves `frontend/dist` and the API from the same origin.
 The API serves authentication, assessment, subsidy, application, aid-ledger,
-and assessment-draft routes. When deploying behind another reverse proxy, set
-`TRUST_PROXY` to the appropriate hop count.
+and assessment-draft routes. Production defaults to trusting one reverse-proxy
+hop for client IP detection; set `TRUST_PROXY` to the appropriate hop count
+when the deployment uses a different proxy configuration.

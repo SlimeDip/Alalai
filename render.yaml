@@ -22,8 +22,6 @@ services:
         value: https://alalai.onrender.com
       - key: DISASTER_RELIEF_DB_PATH
         value: /var/data/disaster-relief.sqlite
-      - key: PRIVATE_DOCUMENTS_DIR
-        value: /var/data/private-documents
       - key: GEMINI_API_KEY
         sync: false
       - key: FIREBASE_PROJECT_ID

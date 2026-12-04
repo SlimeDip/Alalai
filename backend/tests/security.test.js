@@ -12,15 +12,13 @@ test('sanitizeText strips markup, control characters and spoofing characters', (
   assert.equal(sanitizeText('a < b > c'), 'a  b  c');
 });
 
-test('sanitizeValue cleans nested data but leaves passwords untouched', () => {
+test('sanitizeValue cleans nested data', () => {
   const clean = sanitizeValue({
     name: ' <b>Pedro</b> ',
-    nested: { list: ['<i>x</i>'] },
-    password: ' <pass>word  '
+    nested: { list: ['<i>x</i>'] }
   });
   assert.equal(clean.name, 'Pedro');
   assert.deepEqual(clean.nested.list, ['x']);
-  assert.equal(clean.password, ' <pass>word  ');
 });
 
 test('sanitizeValue rejects prototype pollution, deep nesting and huge strings', () => {

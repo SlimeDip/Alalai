@@ -1,4 +1,4 @@
-import { formatCategoryLabel } from './textClean.js';
+import { formatCategoryLabel, formatNeedsList } from './textClean.js';
 
 function firstValue(...values) {
   return values.find((value) => value !== undefined && value !== null);
@@ -72,7 +72,7 @@ export function createApplicationFormData(initialData, user) {
       applicant.civilStatus,
       applicant.civil_status,
       profile.civilStatus,
-      'Kasal (Married)'
+      ''
     ),
     contact_number: firstValue(
       applicant.contactNumber,
@@ -83,8 +83,8 @@ export function createApplicationFormData(initialData, user) {
     valid_id_type: firstValue(
       applicant.validIdType,
       applicant.valid_id_type,
-      profile.validIdType || 'Philippine National ID (PhilSys)',
-      'Philippine National ID (PhilSys)'
+      profile.validIdType,
+      ''
     ),
     valid_id_number: firstValue(
       applicant.idNumber,
@@ -144,14 +144,14 @@ export function createApplicationFormData(initialData, user) {
       applicant.spouseName,
       applicant.spouse_name,
       profile.spouseName,
-      'N/A'
+      ''
     ),
     // A saved profile stores this as a number (0 is valid), but the form and server use text.
     children_count: String(firstValue(
       applicant.childrenCount,
       applicant.children_count,
       profile.childrenCount,
-      '0'
+      ''
     )),
     disaster_type: firstValue(
       applicant.disasterType,
@@ -190,12 +190,12 @@ export function createApplicationFormData(initialData, user) {
       record.requested_amount_php,
       0
     ),
-    declared_needs: firstValue(
+    declared_needs: formatNeedsList(firstValue(
       applicant.declared_needs,
       record.declared_needs,
       assessedNeeds,
       ''
-    ),
+    )),
     rsbsa_number: firstValue(
       applicant.rsbsaNumber,
       applicant.rsbsa_number,
@@ -274,8 +274,7 @@ function usable(value) {
 }
 
 function humanizeCategory(category) {
-  const text = String(category).replace(/[_/]+/g, ' ').trim();
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+  return formatCategoryLabel(String(category).replace(/\//g, ' '));
 }
 
 // Values a saved recovery case can supply to the application form. Placeholders are left out.
@@ -317,4 +316,168 @@ export function applyCaseAutofill(formData, caseValues, editedFields = new Set()
     changed.push({ field, label });
   }
   return { next, changed, previous };
+}
+
+// Personal and household details worth reusing from one application to the next. Incident,
+// program, amount and attestation fields are deliberately left out: those belong to each filing.
+export const APPLICATION_AUTOFILL_FIELDS = [
+  { field: 'applicant_name', label: 'Applicant name' },
+  { field: 'birth_date', label: 'Birth date' },
+  { field: 'sex', label: 'Sex' },
+  { field: 'civil_status', label: 'Civil status' },
+  { field: 'spouse_name', label: 'Spouse' },
+  { field: 'children_count', label: 'Children' },
+  { field: 'contact_number', label: 'Contact number' },
+  { field: 'valid_id_type', label: 'Valid ID type' },
+  { field: 'valid_id_number', label: 'Valid ID number' },
+  { field: 'province', label: 'Province' },
+  { field: 'city_municipality', label: 'City / municipality' },
+  { field: 'barangay', label: 'Barangay' },
+  { field: 'purok_street', label: 'Purok / street' },
+  { field: 'household_members_count', label: 'Household members' },
+  { field: 'occupation', label: 'Occupation' },
+  { field: 'beneficiary_category', label: 'Beneficiary category' },
+  { field: 'representative_name', label: 'Representative' },
+  { field: 'representative_relationship', label: 'Representative relationship' },
+  { field: 'representative_contact', label: 'Representative contact' },
+  { field: 'rsbsa_number', label: 'RSBSA number' },
+  { field: 'agricultural_activity', label: 'Agricultural activity' },
+  { field: 'farm_fishery_location', label: 'Farm / fishery location' },
+  { field: 'land_tenure', label: 'Land tenure' }
+];
+
+// Most recently touched first, so the best "reuse this" candidate is the default.
+export function sortApplicationsByRecency(applications) {
+  const stamp = (application) => {
+    const time = new Date(application?.updated_at || application?.saved_at || application?.created_at || 0).getTime();
+    return Number.isFinite(time) ? time : 0;
+  };
+  return [...(Array.isArray(applications) ? applications : [])].sort((a, b) => stamp(b) - stamp(a));
+}
+
+// Values a previously saved application can supply. Empty values and placeholders are left out.
+export function getApplicationAutofillValues(application) {
+  if (!application || typeof application !== 'object') return {};
+  return Object.fromEntries(
+    APPLICATION_AUTOFILL_FIELDS
+      .map(({ field }) => [field, application[field]])
+      .filter(([, value]) => usable(value) && String(value).trim() !== '')
+  );
+}
+
+// What a field holds before anyone has filled it in; these count as "empty" for automatic fill.
+const FORM_DEFAULTS = {
+  household_members_count: 1
+};
+
+function isUnfilled(field, value) {
+  if (!usable(value) || String(value).trim() === '') return true;
+  return Object.hasOwn(FORM_DEFAULTS, field) && String(value) === String(FORM_DEFAULTS[field]);
+}
+
+/**
+ * Copies a saved application's personal details into the form; `previous` lets the caller undo it.
+ * With `onlyUnfilled`, anything already filled in (by the person, their profile or a linked case)
+ * is kept, so automatic fill never replaces better information.
+ */
+export function applyApplicationAutofill(formData, values, { onlyUnfilled = false } = {}) {
+  const next = { ...formData };
+  const changed = [];
+  const previous = {};
+  for (const { field, label } of APPLICATION_AUTOFILL_FIELDS) {
+    if (!Object.hasOwn(values, field)) continue;
+    if (String(formData[field] ?? '') === String(values[field])) continue;
+    if (onlyUnfilled && !isUnfilled(field, formData[field])) continue;
+    previous[field] = formData[field];
+    next[field] = values[field];
+    changed.push({ field, label });
+  }
+  if (changed.some(({ field }) => field === 'birth_date')) {
+    next.applicant_age = calculateAge(next.birth_date);
+    previous.applicant_age = formData.applicant_age;
+  }
+  return { next, changed, previous };
+}
+
+// ---------- Completeness: which sections still need an answer ----------
+// Only the fields listed here can make a section "incomplete". Everything else on the form
+// (street, spouse, children, occupation, beneficiary category, farm and representative
+// details, ...) is optional and always counts as answered.
+export const APPLICATION_REQUIRED_FIELDS = {
+  program: [],
+  applicant: [
+    { field: 'applicant_name', label: 'Applicant name' },
+    { field: 'birth_date', label: 'Date of birth', alsoAccept: 'applicant_age' },
+    { field: 'sex', label: 'Sex' },
+    { field: 'civil_status', label: 'Civil status' },
+    { field: 'contact_number', label: 'Contact number' }
+  ],
+  identification: [
+    { field: 'valid_id_type', label: 'ID type' },
+    { field: 'valid_id_number', label: 'ID number' }
+  ],
+  address: [
+    { field: 'province', label: 'Province' },
+    { field: 'city_municipality', label: 'City / municipality' },
+    { field: 'barangay', label: 'Barangay' }
+  ],
+  household: [
+    { field: 'household_members_count', label: 'Household members', positiveNumber: true }
+  ],
+  damage: [
+    { field: 'disaster_type', label: 'Disaster event' },
+    { field: 'incident_date', label: 'Incident date' },
+    { field: 'estimated_damage_php', label: 'Estimated damage', positiveNumber: true },
+    { field: 'requested_amount_php', label: 'Requested amount', positiveNumber: true },
+    { field: 'damage_summary', label: 'Damage summary' }
+  ]
+};
+
+function isAnswered(formData, { field, alsoAccept, positiveNumber }) {
+  const has = (key) => {
+    const value = formData?.[key];
+    if (value == null) return false;
+    if (positiveNumber) return Number(value) > 0;
+    return String(value).trim() !== '';
+  };
+  return has(field) || (alsoAccept ? has(alsoAccept) : false);
+}
+
+// Returns the required fields still empty: `fields` (a Set of field names, used to mark inputs),
+// `missing` (labels per section) and the `total`.
+export function getApplicationCompleteness(formData, programTitle = '') {
+  const missing = {};
+  const fields = new Set();
+  let total = 0;
+  for (const [section, rules] of Object.entries(APPLICATION_REQUIRED_FIELDS)) {
+    const empty = rules.filter((rule) => !isAnswered(formData, rule));
+    missing[section] = empty.map(({ label }) => label);
+    for (const rule of empty) {
+      fields.add(rule.field);
+      if (rule.alsoAccept) fields.add(rule.alsoAccept);
+    }
+    total += empty.length;
+  }
+  if (!String(programTitle || '').trim()) {
+    missing.program = ['Aid program'];
+    fields.add('program');
+    total += 1;
+  }
+  return { missing, fields, total };
+}
+
+// Tag for a saved application: "Submitted" once it was downloaded/shared/printed, otherwise
+// "Complete" or "Unfinished" depending on whether every required field has an answer.
+export function getApplicationCompletionTag(application) {
+  const status = String(application?.status || '').trim().toUpperCase();
+  if (status === 'UNDER_REVIEW' || status === 'APPROVED') {
+    return { label: status.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()), tone: 'agency' };
+  }
+  if (status === 'SUBMITTED') return { label: 'Submitted', tone: 'complete' };
+  const programs = Array.isArray(application?.applied_subsidies) ? application.applied_subsidies : [];
+  const program = programs.find((item) => typeof item === 'string' && item.trim()) || '';
+  const { total } = getApplicationCompleteness(application || {}, program);
+  return total === 0
+    ? { label: 'Complete', tone: 'complete' }
+    : { label: 'Unfinished', tone: 'unfinished' };
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   EmailAuthProvider,
   GoogleAuthProvider,
@@ -32,6 +32,7 @@ import {
 } from './utils/recoveryCaseWorkspace';
 import { auth, firebaseConfigured } from './firebase';
 import { apiFetch } from './utils/apiFetch';
+import { friendlyMessage } from './utils/friendlyError';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('landing');
@@ -39,6 +40,7 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [user, setUser] = useState({ isGuest: true, name: 'Guest' });
+  const [firebaseAuthReady, setFirebaseAuthReady] = useState(!auth);
   const [authModalMode, setAuthModalMode] = useState('signin');
   const profileLoadRequest = useRef(0);
   const verificationSentFor = useRef('');
@@ -59,6 +61,25 @@ export default function App() {
   const [applicationFormVersion, setApplicationFormVersion] = useState(0);
   const [workflowCaseId, setWorkflowCaseId] = useState('');
 
+  // The dashboard stays mounted once opened, so coming back to it shows what you left
+  // (same case, same scroll spot) instead of fetching everything again.
+  const [dashboardMounted, setDashboardMounted] = useState(false);
+  const [dashboardRefresh, setDashboardRefresh] = useState(0);
+  const dashboardScroll = useRef(0);
+  if (activeTab === 'dashboard' && !dashboardMounted) setDashboardMounted(true);
+
+  useEffect(() => {
+    if (activeTab !== 'dashboard') return undefined;
+    const remember = () => { dashboardScroll.current = window.scrollY; };
+    window.addEventListener('scroll', remember, { passive: true });
+    return () => window.removeEventListener('scroll', remember);
+  }, [activeTab]);
+
+  useLayoutEffect(() => {
+    if (activeTab === 'dashboard') window.scrollTo({ top: dashboardScroll.current });
+    else if (activeTab === 'assessment') window.scrollTo({ left: 0, top: 0 });
+  }, [activeTab]);
+
   useEffect(() => {
     try {
       localStorage.removeItem('alalai_user');
@@ -67,6 +88,7 @@ export default function App() {
     return onAuthStateChanged(auth, async (firebaseUser) => {
       const requestId = ++profileLoadRequest.current;
       if (!firebaseUser) {
+        setFirebaseAuthReady(false);
         setUser({ isGuest: true, name: 'Guest' });
         if (!anonymousSignIn.current) {
           anonymousSignIn.current = signInAnonymously(auth)
@@ -75,10 +97,12 @@ export default function App() {
             })
             .finally(() => {
               anonymousSignIn.current = null;
+              setFirebaseAuthReady(true);
             });
         }
         return;
       }
+      setFirebaseAuthReady(true);
       if (firebaseUser.isAnonymous) {
         setUser({ id: firebaseUser.uid, isGuest: true, name: 'Guest', email: '' });
         return;
@@ -252,7 +276,9 @@ export default function App() {
 
     const provider = new GoogleAuthProvider();
     try {
-      if (!auth.currentUser && anonymousSignIn.current) await anonymousSignIn.current;
+      if (!auth.currentUser && anonymousSignIn.current) {
+        throw new Error('Please wait for your guest session to finish starting, then try Google again.');
+      }
       const currentUser = auth.currentUser;
       if (currentUser?.isAnonymous) {
         anonymousTransferToken.current = await currentUser.getIdToken();
@@ -303,7 +329,7 @@ export default function App() {
       body: JSON.stringify(profile)
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) throw new Error(result.error || 'Unable to update profile.');
+    if (!response.ok || !result.success) throw new Error(friendlyMessage(result.error, 'Unable to update profile.'));
     setUser(result.data);
   };
 
@@ -411,6 +437,15 @@ export default function App() {
     onOpenLogin: () => { setAuthModalMode('signin'); setAuthModalOpen(true); },
     onOpenCases: (caseId) => handleNavigateToCaseWorkflow('cases', caseId),
     onPrepareApplication: handleDashboardPrepareApplication,
+    onApplyToProgram: (recoveryCase, program) => {
+      setSelectedApplicationData({
+        ...createCaseProgramApplicationContext(recoveryCase, program),
+        returnTab: 'dashboard'
+      });
+      setApplicationFormVersion((version) => version + 1);
+      setActiveTab('application');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
     onOpenApplication: handleDashboardOpenApplication,
     onOpenAidOptions: () => setActiveTab('subsidies'),
     onOpenSaved: () => setActiveTab('saved'),
@@ -446,11 +481,21 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onOpenLogin={dashboardProps.onOpenLogin}
+              onOpenAidOptions={() => {
+                setActiveTab('subsidies');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
           )}
 
-          {activeTab === 'dashboard' && (
-            <RecoveryDashboard key={user?.id || user?.user_id || 'guest'} {...dashboardProps} />
+          {dashboardMounted && (
+            <div style={{ display: activeTab === 'dashboard' ? 'block' : 'none' }}>
+              <RecoveryDashboard
+                key={user?.id || user?.user_id || 'guest'}
+                {...dashboardProps}
+                refreshSignal={dashboardRefresh}
+              />
+            </div>
           )}
 
           <div style={{ display: activeTab === 'assessment' ? 'block' : 'none' }}>
@@ -458,6 +503,12 @@ export default function App() {
               user={user}
               onSelectSubsidyForApplication={handleSelectSubsidyForApplication}
               onViewReliefOptions={() => setActiveTab('subsidies')}
+              onViewDashboard={() => {
+                dashboardScroll.current = 0;
+                setDashboardRefresh((version) => version + 1);
+                setActiveTab('dashboard');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
           </div>
 
@@ -473,7 +524,11 @@ export default function App() {
               initialData={selectedApplicationData}
               user={user}
               onBack={() => setActiveTab(selectedApplicationData?.returnTab || 'subsidies')}
-              onSavedSuccess={() => {}}
+              onSavedSuccess={() => {
+                // Refresh the dashboard's data quietly; it stays mounted so the case,
+                // scroll position and everything else are kept as they were left.
+                setDashboardRefresh((version) => version + 1);
+              }}
             />
           </div>
 
@@ -503,12 +558,16 @@ export default function App() {
               user={user}
               initialCaseId={workflowCaseId}
               onOpenLogin={() => { setAuthModalMode('signin'); setAuthModalOpen(true); }}
+              onAidChanged={() => setDashboardRefresh((version) => version + 1)}
             />
           )}
 
         </main>
 
-        <Footer onNavigate={(tab) => { setWorkflowCaseId(''); setActiveTab(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+        <Footer
+          compact={activeTab === 'assessment'}
+          onNavigate={(tab) => { setWorkflowCaseId(''); setActiveTab(tab); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+        />
       </div>
 
       <AuthModal
@@ -516,6 +575,7 @@ export default function App() {
         onClose={() => setAuthModalOpen(false)}
         onAuth={handleAuth}
         onGoogleAuth={handleGoogleAuth}
+        googleAuthReady={firebaseAuthReady}
         onPasswordReset={handlePasswordReset}
         onProfileUpdate={handleProfileUpdate}
         onContinueAsGuest={handleContinueAsGuest}

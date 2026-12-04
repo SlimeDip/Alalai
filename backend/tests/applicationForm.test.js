@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  applyApplicationAutofill,
   calculateAge,
   createApplicationFormData,
+  getApplicationAutofillValues,
   getApplicationDocuments,
-  getAttachmentChecklist
+  getAttachmentChecklist,
+  sortApplicationsByRecency
 } from '../../frontend/src/utils/applicationForm.js';
 import {
   createCaseApplicationContext,
@@ -98,7 +101,7 @@ test('a saved profile with zero children fills the form as text, not a number', 
   const noProfileValue = createApplicationFormData(null, { name: 'Resident', childrenCount: '' });
   assert.equal(noProfileValue.children_count, '');
 
-  assert.equal(createApplicationFormData(null, { isGuest: true }).children_count, '0');
+  assert.equal(createApplicationFormData(null, { isGuest: true }).children_count, '');
 });
 
 test('a saved profile birthday and age fill a new application unless applicant values are explicit', () => {
@@ -194,4 +197,63 @@ test('age calculation respects whether the birthday has occurred this year', () 
   assert.equal(calculateAge('1990-04-03', beforeBirthday), 35);
   assert.equal(calculateAge('1990-04-03', onBirthday), 36);
   assert.equal(calculateAge('not-a-date', onBirthday), '');
+});
+
+test('auto-fill from a saved application copies personal details only', () => {
+  const saved = {
+    id: 'A',
+    applicant_name: 'Juan Dela Cruz',
+    birth_date: '1990-05-01',
+    contact_number: '0917 000 0000',
+    province: 'Leyte',
+    barangay: '',
+    sex: 'Guest',
+    sworn_attestation: true,
+    requested_amount_php: 5000,
+    applied_subsidies: ['Emergency Cash Transfer (ECT)']
+  };
+  const values = getApplicationAutofillValues(saved);
+  assert.deepEqual(Object.keys(values).sort(), ['applicant_name', 'birth_date', 'contact_number', 'province']);
+
+  const form = { applicant_name: '', birth_date: '', applicant_age: '', contact_number: '0900', requested_amount_php: 10000, sworn_attestation: false, applied_subsidies: [] };
+  const { next, changed, previous } = applyApplicationAutofill(form, values);
+  assert.deepEqual(changed.map((item) => item.field), ['applicant_name', 'birth_date', 'contact_number', 'province']);
+  assert.equal(next.applicant_age, calculateAge('1990-05-01'));
+  assert.equal(next.requested_amount_php, 10000);
+  assert.equal(next.sworn_attestation, false);
+  assert.deepEqual(next.applied_subsidies, []);
+  assert.equal({ ...next, ...previous }.contact_number, '0900');
+
+  assert.deepEqual(getApplicationAutofillValues(null), {});
+  assert.deepEqual(
+    sortApplicationsByRecency([{ id: 1, created_at: '2026-01-01' }, { id: 2, updated_at: '2026-06-01' }, { id: 3 }]).map((item) => item.id),
+    [2, 1, 3]
+  );
+});
+
+test('automatic auto-fill only fills fields that are still empty or on their defaults', () => {
+  const values = getApplicationAutofillValues({
+    applicant_name: 'Juan Dela Cruz',
+    province: 'Leyte',
+    civil_status: 'Biyuda (Widowed)',
+    valid_id_type: 'Passport'
+  });
+  const form = {
+    applicant_name: '',
+    province: 'Cebu',
+    civil_status: '',
+    valid_id_type: ''
+  };
+  const { next, changed } = applyApplicationAutofill(form, values, { onlyUnfilled: true });
+  assert.deepEqual(changed.map((item) => item.field), ['applicant_name', 'civil_status', 'valid_id_type']);
+  assert.equal(next.province, 'Cebu');
+  assert.equal(applyApplicationAutofill(form, values).next.province, 'Leyte');
+});
+
+test('a new application leaves civil status, ID type, spouse and children empty', () => {
+  const form = createApplicationFormData(null, { isGuest: true });
+  assert.equal(form.civil_status, '');
+  assert.equal(form.valid_id_type, '');
+  assert.equal(form.spouse_name, '');
+  assert.equal(form.children_count, '');
 });

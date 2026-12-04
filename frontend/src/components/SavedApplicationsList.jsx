@@ -1,10 +1,10 @@
 import { normalizeRecoverySeverity } from '../utils/recoveryCaseWorkspace';
+import { getApplicationCompletionTag } from '../utils/applicationForm';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Trash2,
   Eye,
-  MapPin,
   Pencil,
   Check,
   X,
@@ -149,6 +149,7 @@ export default function SavedApplicationsList({
           const renaming = renamingKey === key;
           const program = getApplicationProgram(item);
           const applicationTitle = getApplicationTitle(item);
+          const completionTag = getApplicationCompletionTag(item);
           const titleAlreadyNamesProgram = program
             && applicationTitle === `${program} application`;
           return (
@@ -205,6 +206,7 @@ export default function SavedApplicationsList({
                   <span style={{ fontSize: 12, color: 'var(--slate-500)' }}>
                     {item.incident_date}
                   </span>
+                  <span className={`badge badge-${completionTag.tone}`}>{completionTag.label}</span>
                 </div>
                 {!titleAlreadyNamesProgram && (
                   <p className="record-program">
@@ -219,10 +221,6 @@ export default function SavedApplicationsList({
                 <h4 className="record-applicant">
                   {item.applicant_name}
                 </h4>
-                <p className="record-location">
-                  <MapPin size={13} aria-hidden />
-                  {item.barangay}, {item.city_municipality}, {item.province} • ({item.disaster_type})
-                </p>
               </div>
               <div className="record-actions">
                 <button
@@ -294,9 +292,9 @@ export default function SavedApplicationsList({
       {/* Signed-in users only see this section if some record could not be moved automatically. */}
       {(!isAccountUser || browserApplications.length > 0) && (
         <section style={{ marginTop: isAccountUser ? 24 : 0 }}>
-          <h3 className="application-section-heading">
-            {isAccountUser ? "Needs more details" : "This device only"}
-          </h3>
+          {isAccountUser && (
+            <h3 className="application-section-heading">{"Needs more details"}</h3>
+          )}
           {renderRecords(filtered.browser, false)}
         </section>
       )}

@@ -9,8 +9,6 @@
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const MAX_DEPTH = 6;
 const MAX_STRING_LENGTH = 5000;
-// Never rewrite secrets; their exact bytes matter and they are never rendered.
-const RAW_FIELDS = new Set(['password', 'currentPassword', 'newPassword']);
 
 export class UnsafeInputError extends Error {
   constructor(message) {
@@ -35,16 +33,15 @@ export function sanitizeText(value) {
     .trim();
 }
 
-export function sanitizeValue(value, depth = 0, key = '') {
+export function sanitizeValue(value, depth = 0) {
   if (depth > MAX_DEPTH) throw new UnsafeInputError('Request data is nested too deeply.');
   if (typeof value === 'string') {
-    if (RAW_FIELDS.has(key)) return value;
     if (value.length > MAX_STRING_LENGTH) throw new UnsafeInputError('A text field is too long.');
     return sanitizeText(value);
   }
   if (Array.isArray(value)) {
     if (value.length > 200) throw new UnsafeInputError('A list in the request is too long.');
-    return value.map((entry) => sanitizeValue(entry, depth + 1, key));
+    return value.map((entry) => sanitizeValue(entry, depth + 1));
   }
   if (value && typeof value === 'object') {
     const clean = {};
@@ -52,7 +49,7 @@ export function sanitizeValue(value, depth = 0, key = '') {
       if (FORBIDDEN_KEYS.has(entryKey)) {
         throw new UnsafeInputError('Request contains a disallowed field name.');
       }
-      clean[entryKey] = sanitizeValue(entryValue, depth + 1, entryKey);
+      clean[entryKey] = sanitizeValue(entryValue, depth + 1);
     }
     return clean;
   }

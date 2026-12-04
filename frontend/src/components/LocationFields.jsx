@@ -16,7 +16,13 @@ export default function LocationFields({
   includeStreet = true,
   required = false,
   layout = 'grid', // 'grid' | 'stacked'
+  invalidFields = null, // optional: field keys to flag in red (shows the red * only for those)
 }) {
+  const isInvalid = (key) => Array.isArray(invalidFields) && invalidFields.includes(key);
+  const star = (key) => (Array.isArray(invalidFields)
+    ? (isInvalid(key) ? <span className="req-star" aria-hidden>*</span> : null)
+    : (required && '*'));
+  const invalidClass = (key) => (isInvalid(key) ? ' is-invalid' : '');
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState('');
 
@@ -221,7 +227,7 @@ export default function LocationFields({
 
       <div className={layout === 'grid' ? 'form-grid' : ''}>
         <div className="form-group" style={{ position: 'relative' }}>
-          <label className="form-label">Province {required && '*'}</label>
+          <label className="form-label">Province {star('province')}</label>
           <input
             type="text"
             autoComplete="off"
@@ -235,7 +241,7 @@ export default function LocationFields({
               setSelectedCityCode('');
               setActiveDropdown('province');
             }}
-            className="form-input"
+            className={`form-input${invalidClass('province')}`}
           />
           {activeDropdown === 'province' && provinceSuggestions.length > 0 && (
             <ul className="suggest-list" role="listbox">
@@ -260,7 +266,7 @@ export default function LocationFields({
         </div>
 
         <div className="form-group" style={{ position: 'relative' }}>
-          <label className="form-label">City / Municipality {required && '*'}</label>
+          <label className="form-label">City / Municipality {star('cityMunicipality')}</label>
           <input
             type="text"
             autoComplete="off"
@@ -273,7 +279,7 @@ export default function LocationFields({
               setSelectedCityCode('');
               setActiveDropdown('cityMunicipality');
             }}
-            className="form-input"
+            className={`form-input${invalidClass('cityMunicipality')}`}
           />
           {activeDropdown === 'cityMunicipality' && citySuggestions.length > 0 && (
             <ul className="suggest-list" role="listbox">
@@ -296,7 +302,7 @@ export default function LocationFields({
         </div>
 
         <div className="form-group" style={{ position: 'relative' }}>
-          <label className="form-label">Barangay {required && '*'}</label>
+          <label className="form-label">Barangay {star('barangay')}</label>
           <input
             type="text"
             autoComplete="off"
@@ -308,7 +314,7 @@ export default function LocationFields({
               onChangeField('barangay', e.target.value);
               setActiveDropdown('barangay');
             }}
-            className="form-input"
+            className={`form-input${invalidClass('barangay')}`}
           />
           {activeDropdown === 'barangay' && barangaySuggestions.length > 0 && (
             <ul className="suggest-list" role="listbox">

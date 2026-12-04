@@ -50,7 +50,7 @@ function writeRememberedEmail(email) {
 }
 
 export default function AuthModal({
-  isOpen, onClose, onAuth, onGoogleAuth, onPasswordReset, onProfileUpdate, onContinueAsGuest, user,
+  isOpen, onClose, onAuth, onGoogleAuth, googleAuthReady = true, onPasswordReset, onProfileUpdate, onContinueAsGuest, user,
   initialMode = 'signin'
 }) {
   const [mode, setMode] = useState(initialMode);
@@ -201,10 +201,10 @@ export default function AuthModal({
             type="button"
             className="auth-google-action"
             onClick={handleGoogleSignIn}
-            disabled={saving || resettingPassword}
+            disabled={saving || resettingPassword || !googleAuthReady}
           >
             <img className="auth-google-icon" src={GoogleGLogo} alt="" aria-hidden="true" />
-            Continue with Google
+            {googleAuthReady ? 'Continue with Google' : 'Preparing Google sign-in…'}
           </button>
         )}
 

@@ -19,13 +19,15 @@ import {
   Sun,
   CloudFog,
   ImagePlus,
-  ExternalLink,
   X
 } from 'lucide-react';
 import { runDamageAssessment } from '../utils/assessmentApi';
-import { getAssessmentEligibilityModel, getCatalogProgramPresentation } from '../utils/subsidyPresentation';
+import { getAssessmentEligibilityModel } from '../utils/subsidyPresentation';
+import ProgramDetailsDialog, { StatusTag, agencyShort } from './ProgramDetailsDialog';
 import LocationFields from './LocationFields';
 import ManualChecklist, { createManualState, getManualProblem, toManualPayload } from './ManualChecklist';
+
+const MAX_DAMAGE_IMAGES = 5;
 
 const DISASTERS = [
   { value: 'Typhoon', icon: Wind, title: 'Typhoon / Strong Winds', description: 'Strong winds, roof damage' },
@@ -39,111 +41,7 @@ const DISASTERS = [
   { value: 'Drought', icon: Sun, title: 'Drought', description: 'Dry spell hurting crops or water' },
 ];
 
-const SCREENING_OUTCOME_LABELS = {
-  potentialMatch: 'Potential match',
-  needsMoreInformation: 'Needs more info',
-  outcomeUnavailable: 'Not screened'
-};
-
-function ProgramDetailsDialog({ program, view, onClose, onChoose }) {
-  const closeRef = useRef(null);
-  const info = getCatalogProgramPresentation(program);
-  const description = stripPlanningEstimate(info.description || info.purpose);
-  const isInfoView = view === 'info';
-  const sections = (isInfoView
-    ? [
-      ['Requirements', info.requirements],
-      ['How to apply', info.applicationSteps]
-    ]
-    : [
-      ['Why it appeared in screening', program.reasons],
-      ['Information to review or provide', program.missingInformation],
-      ['Conditions and limitations', program.restrictions]
-    ]
-  ).filter(([, items]) => items.length > 0);
-
-  useEffect(() => {
-    closeRef.current?.focus();
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [onClose]);
-
-  return (
-    <div
-      className="case-dialog-backdrop"
-      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
-    >
-      <div
-        className="program-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="program-dialog-title"
-      >
-        <div className="program-dialog-head">
-          <div className="program-dialog-heading">
-            <span className={`subsidy-outcome subsidy-outcome--${program.outcomeClass}`}>
-              {SCREENING_OUTCOME_LABELS[program.outcomeKey] || 'Status unavailable'}
-            </span>
-            <h2 id="program-dialog-title">{program.title || 'Program title unavailable'}</h2>
-            {isInfoView && info.agency && <span className="field-help">{info.agency}</span>}
-          </div>
-          <button
-            type="button"
-            ref={closeRef}
-            className="auth-close-btn"
-            onClick={onClose}
-            aria-label="Close details"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="program-dialog-body">
-          {sections.length === 0 && !(isInfoView && description) && <p className="field-help">No details were returned for this program.</p>}
-          {isInfoView && description && (
-            <div className="program-dialog-section">
-              <h3>About this program</h3>
-              <p className="program-dialog-text">{description}</p>
-            </div>
-          )}
-          {sections.map(([label, items]) => (
-            <div key={label} className="program-dialog-section">
-              <h3>{label}</h3>
-              <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>
-            </div>
-          ))}
-          {isInfoView && info.sourceUrl && (
-            <div className="program-dialog-section">
-              <a href={info.sourceUrl} target="_blank" rel="noopener noreferrer" className="program-dialog-source">
-                Open program source or agency website <ExternalLink size={14} />
-              </a>
-              {info.lastReviewedOn && <p className="field-help">Last reviewed on {info.lastReviewedOn}</p>}
-            </div>
-          )}
-        </div>
-
-        <div className="program-dialog-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>{"Close"}</button>
-          {program.outcomeKey !== 'noCurrentMatch' && (
-            <button type="button" className="btn btn-primary" onClick={onChoose}>
-              {"Choose This Program"} <ArrowRight size={15} />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export default function DamageAssessmentForm({ user, onSelectSubsidyForApplication, onViewReliefOptions }) {
+export default function DamageAssessmentForm({ user, onSelectSubsidyForApplication, onViewReliefOptions, onViewDashboard }) {
   const [currentStep, setCurrentStep] = useState(1);
   const [detailsProgram, setDetailsProgram] = useState(null);
   const [detailsView, setDetailsView] = useState('match');
@@ -165,8 +63,9 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const [damageImage, setDamageImage] = useState(null);
-  const [imagePreview, setImagePreview] = useState('');
+  const [damageImages, setDamageImages] = useState([]); // [{ id, file, url }]
+  const imagesRef = useRef([]);
+  imagesRef.current = damageImages;
 
   useEffect(() => {
     if (user && !user.isGuest) {
@@ -182,11 +81,9 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     }
   }, [user]);
 
-  useEffect(() => {
-    return () => {
-      if (imagePreview) URL.revokeObjectURL(imagePreview);
-    };
-  }, [imagePreview]);
+  useEffect(() => () => {
+    imagesRef.current.forEach((img) => URL.revokeObjectURL(img.url));
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -199,29 +96,38 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   };
 
   const handleImageChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!allowedTypes.includes(file.type)) {
-      setErrorMsg("Please choose a JPG, PNG, or WebP image.");
-      e.target.value = '';
-      return;
+    const accepted = [];
+    let message = '';
+    for (const file of files) {
+      if (!allowedTypes.includes(file.type)) {
+        message = "Only JPG, PNG, or WebP images were added.";
+      } else if (file.size > 8 * 1024 * 1024) {
+        message = "Images larger than 8 MB were skipped.";
+      } else if (damageImages.length + accepted.length >= MAX_DAMAGE_IMAGES) {
+        message = `You can add up to ${MAX_DAMAGE_IMAGES} photos. Extra photos were skipped.`;
+        break;
+      } else {
+        accepted.push({
+          id: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
+          file,
+          url: URL.createObjectURL(file)
+        });
+      }
     }
-    if (file.size > 8 * 1024 * 1024) {
-      setErrorMsg("The image must be 8 MB or smaller.");
-      e.target.value = '';
-      return;
-    }
-    if (imagePreview) URL.revokeObjectURL(imagePreview);
-    setDamageImage(file);
-    setImagePreview(URL.createObjectURL(file));
-    setErrorMsg('');
+    if (accepted.length) setDamageImages((prev) => [...prev, ...accepted]);
+    setErrorMsg(message);
   };
 
-  const clearImage = () => {
-    if (imagePreview) URL.revokeObjectURL(imagePreview);
-    setDamageImage(null);
-    setImagePreview('');
+  const removeImage = (id) => {
+    setDamageImages((prev) => {
+      const target = prev.find((img) => img.id === id);
+      if (target) URL.revokeObjectURL(target.url);
+      return prev.filter((img) => img.id !== id);
+    });
   };
 
   const goStep = (step) => {
@@ -242,7 +148,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
   const handleAnalyze = async (e) => {
     e.preventDefault();
 
-    if (inputMethod === 'ai' && !formData.damageDescription.trim() && !damageImage) {
+    if (inputMethod === 'ai' && !formData.damageDescription.trim() && damageImages.length === 0) {
       setErrorMsg("Please provide a damage description, a photo, or both for analysis.");
       return;
     }
@@ -276,16 +182,16 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
         ...applicantFields,
         ...assessmentPayload,
         incidentDate: formData.incidentDate,
-        damageImage: isManual ? null : damageImage
+        damageImages: isManual ? [] : damageImages.map((img) => img.file)
       });
       setResult(assessment);
       goStep(3);
     } catch (err) {
       console.error(err);
       if (err.code === 'NO_DAMAGE_DETECTED') {
-        setErrorMsg("No visible damage was detected in the uploaded photo. Please describe the specific damage in the text box below so we can assess it accurately.");
+        setErrorMsg("No visible damage was detected in the uploaded photos. Please describe the specific damage in the text box below so we can assess it accurately.");
       } else if (err.code === 'IRRELEVANT_IMAGE' || err.isRelevanceError) {
-        setErrorMsg("The uploaded image does not appear to show disaster-related damage. Please upload a clear photo of the affected property or area.");
+        setErrorMsg("The uploaded images do not appear to show disaster-related damage. Please upload clear photos of the affected property or area.");
       } else if (err.code === 'AI_UNAVAILABLE') {
         const diagnostic = err.diagnosticCode ? ` (provider code: ${err.diagnosticCode})` : '';
         setErrorMsg(`The AI damage analysis service is temporarily unavailable. Please try again in a few moments, or use the Manual Checklist method instead.${diagnostic}`);
@@ -319,21 +225,10 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
     }
   };
 
-  const startAnotherAssessment = () => {
-    setCurrentStep(1);
-    setInputMethod(null);
-    setManualState(createManualState());
-    setResult(null);
-    setErrorMsg('');
-    clearImage();
-    setFormData((prev) => ({ ...prev, disasterType: '', damageDescription: '' }));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   const eligibility = getAssessmentEligibilityModel(result);
 
   return (
-    <div>
+    <div className="assessment-page">
       {errorMsg && (
         <div className="modal-overlay" onClick={() => setErrorMsg('')}>
           <div className="modal-card notice-modal" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -349,26 +244,29 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
         </div>
       )}
 
-      <div className="wizard-stepper no-print">
-        <div className={`step-node ${currentStep === 1 ? 'active' : ''} ${currentStep > 1 ? 'completed' : ''}`}>
-          <div className="step-number">{currentStep > 1 ? <Check size={16} /> : '1'}</div>
-          <span className="step-label">{"Disaster"}</span>
+      <div className="wizard-stepper assessment-stepper no-print" role="group" aria-label="Assessment progress">
+        <div className={`step-node ${currentStep === 1 ? 'active' : ''} ${currentStep > 1 ? 'completed' : ''}`} aria-current={currentStep === 1 ? 'step' : undefined}>
+          <div className="step-number">{currentStep > 1 ? <Check size={16} /> : '01'}</div>
+          <span className="step-copy"><span className="step-label">{"Disaster"}</span></span>
         </div>
-        <div className="step-connector" />
-        <div className={`step-node ${currentStep === 2 ? 'active' : ''} ${currentStep > 2 ? 'completed' : ''}`}>
-          <div className="step-number">{currentStep > 2 ? <Check size={16} /> : '2'}</div>
-          <span className="step-label">{"Your Details"}</span>
+        <div className={`step-connector ${currentStep > 1 ? 'completed' : ''}`} aria-hidden />
+        <div className={`step-node ${currentStep === 2 ? 'active' : ''} ${currentStep > 2 ? 'completed' : ''}`} aria-current={currentStep === 2 ? 'step' : undefined}>
+          <div className="step-number">{currentStep > 2 ? <Check size={16} /> : '02'}</div>
+          <span className="step-copy"><span className="step-label">{"Your Details"}</span></span>
         </div>
-        <div className="step-connector" />
-        <div className={`step-node ${currentStep === 3 ? 'active' : ''}`}>
-          <div className="step-number">3</div>
-          <span className="step-label">{"Relief Options"}</span>
+        <div className={`step-connector ${currentStep > 2 ? 'completed' : ''}`} aria-hidden />
+        <div className={`step-node ${currentStep === 3 ? 'active' : ''}`} aria-current={currentStep === 3 ? 'step' : undefined}>
+          <div className="step-number">{"03"}</div>
+          <span className="step-copy"><span className="step-label">{"Relief Options"}</span></span>
         </div>
       </div>
 
-      {currentStep === 1 && (
-        <div className="modern-card">
-          <h2 className="card-heading-lg">{"What disaster hit you?"}</h2>
+      <div className="assessment-workspace">
+        {currentStep === 1 && (
+        <div className="modern-card assessment-form-card">
+          <div className="assessment-section-heading">
+            <h2 className="card-heading-lg">{"What disaster hit you?"}</h2>
+          </div>
 
           <div className="disaster-grid" role="group" aria-label="Type of disaster">
             {DISASTERS.map(({ value, icon: Icon, title, description }) => {
@@ -382,7 +280,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
                   onClick={() => selectDisaster(value)}
                 >
                   <span className="disaster-card-icon" aria-hidden>
-                    <Icon size={22} strokeWidth={1.9} />
+                    <Icon size={24} strokeWidth={1.9} />
                   </span>
                   <span className="disaster-card-text">
                     <strong>{title}</strong>
@@ -396,11 +294,12 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             })}
           </div>
 
-          <div className="form-group" style={{ maxWidth: 280, marginTop: 20 }}>
-            <label className="form-label">
-              <Calendar size={15} /> {"Incident Date"}
+          <div className="form-group assessment-date-field">
+            <label className="form-label" htmlFor="assessment-incident-date">
+              <Calendar size={16} aria-hidden /> {"Incident Date"}
             </label>
             <input
+              id="assessment-incident-date"
               type="date"
               name="incidentDate"
               value={formData.incidentDate}
@@ -409,16 +308,16 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             />
           </div>
 
-          <div style={{ marginTop: 28, display: 'flex', justifyContent: 'flex-end' }}>
+          <div className="assessment-form-actions">
             <button type="button" className="btn btn-primary btn-lg" onClick={handleStep1Next}>
               {"Next"}
-              <ArrowRight size={16} />
+              <ArrowRight size={17} aria-hidden />
             </button>
           </div>
         </div>
-      )}
+          )}
 
-      {currentStep === 2 && loading && (
+          {currentStep === 2 && loading && (
         <div className="analyzing" role="status" aria-live="polite" aria-busy="true">
           <span className="sr-only">{"Analyzing your damage report. Please wait."}</span>
           <div className="modern-card results-card">
@@ -453,24 +352,24 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             ))}
           </div>
         </div>
-      )}
+          )}
 
-      {currentStep === 2 && (
-        <div className="modern-card" style={loading ? { display: 'none' } : undefined}>
-          <h2 className="card-heading-lg">{"How Would You Like to Detail the Damages?"}</h2>
+          {currentStep === 2 && (
+        <div className="modern-card assessment-details-card" style={loading ? { display: 'none' } : undefined}>
+          <h2 className="card-heading-lg">{"Describe the Damage"}</h2>
           
           {!inputMethod && (
             <div className="method-grid">
               <button type="button" className="method-card" onClick={() => setInputMethod('ai')}>
                 <Sparkles size={32} aria-hidden />
                 <strong>{"AI Smart Assistant"}</strong>
-                <p>{"Simply describe what happened in your own words. Our smart system will calculate the damage severity and estimated cost for you."}</p>
+                <p>{"Describe the damage in your own words. AI estimates severity and repair costs; optional photos can support the assessment."}</p>
                 <span className="method-action">{"Use Smart Assistant"}</span>
               </button>
               <button type="button" className="method-card" onClick={() => setInputMethod('manual')}>
                 <ClipboardList size={32} aria-hidden />
                 <strong>{"Manual Damage Checklist"}</strong>
-                <p>{"Prefer not to type? Tick what was damaged, say how badly, and give your estimated loss. Scored by fixed rules, with no AI involved."}</p>
+                <p>{"Select damaged items and severity, then use an automatic estimate or enter your own loss amount."}</p>
                 <span className="method-action">{"Use Checklist"}</span>
               </button>
             </div>
@@ -492,26 +391,32 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
                     />
                   </div>
                   <div className="form-group">
-                    <label className="form-label">{"Add a damage photo · optional"}</label>
-                    <p className="field-help">{"JPG, PNG or WebP, up to 8 MB. The photo is sent for this analysis only and is not saved with your case or draft."}</p>
-                    {!damageImage ? (
+                    <label className="form-label">{"Add damage photos · optional"}</label>
+                    <p className="field-help">{`JPG, PNG or WebP, up to 8 MB each, up to ${MAX_DAMAGE_IMAGES} photos. Photos are sent for this analysis only and are not saved with your case.`}</p>
+                    {damageImages.length > 0 && (
+                      <ul className="image-upload-grid">
+                        {damageImages.map((img, index) => (
+                          <li key={img.id} className="image-upload-preview">
+                            <img src={img.url} alt={`Selected damage photo ${index + 1}`} />
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => removeImage(img.id)}>
+                              <X size={14} /> {"Remove"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {damageImages.length < MAX_DAMAGE_IMAGES && (
                       <label className="upload-drop">
                         <ImagePlus size={24} aria-hidden />
-                        <span><strong>{"Choose a photo"}</strong> {"from your device"}</span>
+                        <span><strong>{damageImages.length ? "Add more photos" : "Choose photos"}</strong> {"from your device"}</span>
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
+                          multiple
                           onChange={handleImageChange}
                           className="upload-drop-input"
                         />
                       </label>
-                    ) : (
-                      <div className="image-upload-preview">
-                        <img src={imagePreview} alt={"Selected damage photo preview"} />
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={clearImage}>
-                          <X size={14} /> {"Remove photo"}
-                        </button>
-                      </div>
                     )}
                   </div>
                 </>
@@ -522,7 +427,7 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
               )}
 
               <details className="optional-details">
-                <summary>{"Applicant name and address"} · {"optional"}</summary>
+                <summary>{"Household Information"} · {"optional"}</summary>
                 <div className="form-grid" style={{ marginTop: 12 }}>
                   <div className="form-group">
                     <label className="form-label"><User size={15} /> {"Applicant Full Name"}</label>
@@ -569,9 +474,9 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
             </div>
           )}
         </div>
-      )}
+          )}
 
-      {currentStep === 3 && result && (
+          {currentStep === 3 && result && (
         <div>
           <div className="modern-card results-card report">
             <header className="report-head">
@@ -632,84 +537,75 @@ export default function DamageAssessmentForm({ user, onSelectSubsidyForApplicati
                 <button type="button" className="btn btn-secondary" onClick={onViewReliefOptions}>
                   {"Browse all aid options"}
                 </button>
-                <button type="button" className="btn btn-primary" onClick={startAnotherAssessment}>
-                  {"New assessment"}
+                <button type="button" className="btn btn-primary" onClick={onViewDashboard}>
+                  {"View next steps"}
                 </button>
               </div>
             </footer>
           </div>
 
           <div style={{ marginTop: 28 }}>
-            <h3 className="card-heading-lg" style={{ marginBottom: 8 }}>{"Aid programs you may qualify for"}</h3>
+            <h3 className="card-heading-lg assessment-results-heading">{"Review Available Assistance"}</h3>
             {eligibility.state === 'empty' ? (
               <p className="field-help">{"No program screening results are available for this assessment."}</p>
             ) : (
-              <div className="subsidy-grid">
-                {eligibility.programs.map((sub, index) => (
-                  <article
-                    key={sub.id || `${sub.title || 'program'}-${index}`}
-                    className={`subsidy-card subsidy-screening-card subsidy-screening-card--${sub.outcomeClass}`}
-                  >
-                    <div className="program-card-body">
-                      <div className="program-card-top">
-                        <span className={`subsidy-outcome subsidy-outcome--${sub.outcomeClass}`}>
-                          {SCREENING_OUTCOME_LABELS[sub.outcomeKey] || 'Status unavailable'}
-                        </span>
-                        <span className="program-card-amount">
+              <div className="subsidy-grid match-grid">
+                {eligibility.programs.map((sub, index) => {
+                  const canChoose = sub.outcomeKey !== 'noCurrentMatch';
+                  return (
+                    <article
+                      key={sub.id || `${sub.title || 'program'}-${index}`}
+                      className="subsidy-card catalog-card match-card"
+                    >
+                      <div className="catalog-card-top">
+                        <span className="catalog-agency" title={sub.agency}>{agencyShort(sub.agency)}</span>
+                        <span className="catalog-amount">
                           {Number(sub.amount_display) > 0
                             ? `₱${Number(sub.amount_display).toLocaleString()}`
                             : "Amount varies"}
                         </span>
                       </div>
-                      <h4 className="program-card-title">
-                        {sub.title || "Program title unavailable"}
-                      </h4>
+                      <h4 className="catalog-title">{sub.title || "Program title unavailable"}</h4>
                       {sub.short_description && (
-                        <p className="program-card-desc">{stripPlanningEstimate(sub.short_description)}</p>
+                        <p className="catalog-purpose">{stripPlanningEstimate(sub.short_description)}</p>
                       )}
-                      <button
-                        type="button"
-                        className="program-card-more-btn"
-                        aria-haspopup="dialog"
-                        onClick={() => { setDetailsView('match'); setDetailsProgram(sub); }}
-                      >
-                        {"See why it matched and what to prepare"}
-                      </button>
-                    </div>
-                    <div className={`program-card-actions${sub.outcomeKey === 'noCurrentMatch' ? ' program-card-actions--info-only' : ''}`}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary program-card-info-btn"
-                        aria-haspopup="dialog"
-                        onClick={() => { setDetailsView('info'); setDetailsProgram(sub); }}
-                      >
-                        {"More info"}
-                      </button>
-                      {sub.outcomeKey !== 'noCurrentMatch' && (
+                      <StatusTag program={sub} />
+                      <div className="catalog-actions">
                         <button
                           type="button"
-                          className="btn btn-primary program-card-cta"
-                          onClick={() =>
-                            onSelectSubsidyForApplication({
-                              subsidy: sub,
-                              assessment: result,
-                              applicant: formData,
-                              returnTab: 'assessment'
-                            })
-                          }
+                          className="btn btn-secondary btn-sm"
+                          aria-haspopup="dialog"
+                          onClick={() => { setDetailsView('details'); setDetailsProgram(sub); }}
                         >
-                          {"Choose This Program"}
-                          <ArrowRight size={15} />
+                          {"Details"}
                         </button>
-                      )}
-                    </div>
-                  </article>
-                ))}
+                        {canChoose && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() =>
+                              onSelectSubsidyForApplication({
+                                subsidy: sub,
+                                assessment: result,
+                                applicant: formData,
+                                returnTab: 'assessment'
+                              })
+                            }
+                          >
+                            {"Choose"}
+                            <ArrowRight size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </div>
         </div>
-      )}
+          )}
+        </div>
       {detailsProgram && (
         <ProgramDetailsDialog
           program={detailsProgram}
