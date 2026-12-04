@@ -4444,6 +4444,7 @@ html.dark .lp-hero-photo { box-shadow: 0 18px 40px rgba(0, 0, 0, .4); }
   background: var(--highlight-pill);
   border-bottom-color: transparent;
   border-radius: 8px;
+  padding-left: 10px;
 }
 html.dark .navbar-links .navbar-link.active,
 html.dark .mobile-nav-list .navbar-link.active {
