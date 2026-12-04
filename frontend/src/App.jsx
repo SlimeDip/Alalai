@@ -76,6 +76,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     if (activeTab === 'dashboard') window.scrollTo({ top: dashboardScroll.current });
+    else if (activeTab === 'assessment') window.scrollTo({ left: 0, top: 0 });
   }, [activeTab]);
 
   useEffect(() => {

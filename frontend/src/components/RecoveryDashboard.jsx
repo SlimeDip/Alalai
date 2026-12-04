@@ -456,7 +456,7 @@ export default function RecoveryDashboard({
                     {focus.programs.length === 0 ? (
                       <p className="dash-empty-line">No programs matched yet. Browse the catalog to see what you may qualify for.</p>
                     ) : (
-                      <ProgramListBoundary><div className="recovery-case-recommendations dash-programs-scroll" role="region" aria-label="Matched aid programs, scrollable" tabIndex={0}>
+                      <ProgramListBoundary><div className="dash-programs-frame"><div className="recovery-case-recommendations dash-programs-scroll" role="region" aria-label="Matched aid programs, scrollable" tabIndex={0}>
                         {focus.programs.map((program, index) => {
                           const key = program.id || program.program_id || `${program.title || 'program'}-${index}`;
                           return (
@@ -470,7 +470,7 @@ export default function RecoveryDashboard({
                             />
                           );
                         })}
-                      </div></ProgramListBoundary>
+                      </div></div></ProgramListBoundary>
                     )}
                   </Panel>
                 </div>
