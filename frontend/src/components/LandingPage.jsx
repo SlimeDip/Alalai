@@ -228,7 +228,7 @@ function HeroPhotoCarousel() {
   );
 }
 
-export default function LandingPage({ onStartAssessment, onOpenLogin }) {
+export default function LandingPage({ onStartAssessment, onOpenLogin, isSignedIn = false }) {
   const [openFaq, setOpenFaq] = useState(null);
 
   return (
@@ -246,9 +246,11 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
             <button type="button" className="lp-btn lp-btn-primary" onClick={onStartAssessment}>
               Start Your Assessment <ArrowRight size={16} aria-hidden />
             </button>
-            <button type="button" className="lp-btn lp-btn-outline" onClick={onOpenLogin}>
-              Sign In <ArrowRight size={16} aria-hidden />
-            </button>
+            {!isSignedIn && (
+              <button type="button" className="lp-btn lp-btn-outline" onClick={onOpenLogin}>
+                Sign In <ArrowRight size={16} aria-hidden />
+              </button>
+            )}
           </div>
         </div>
 
@@ -321,12 +323,15 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
           <span className="lp-eyebrow">Your recovery records</span>
           <h2 id="lp-records-title">Your Recovery Journey, Organized in One Place.</h2>
           <p>
-            Sign in to save your assessments, applications, and received assistance. Access your
-            recovery records across devices and keep everything organized in one place.
+            {isSignedIn
+              ? 'Your assessments, applications, and received assistance are saved in your recovery records. Access them across devices and keep everything organized in one place.'
+              : 'Sign in to save your assessments, applications, and received assistance. Access your recovery records across devices and keep everything organized in one place.'}
           </p>
-          <button type="button" className="lp-btn lp-btn-primary" onClick={onOpenLogin}>
-            Sign in to save your records
-          </button>
+          {!isSignedIn && (
+            <button type="button" className="lp-btn lp-btn-primary" onClick={onOpenLogin}>
+              Sign in to save your records
+            </button>
+          )}
         </div>
       </section>
 

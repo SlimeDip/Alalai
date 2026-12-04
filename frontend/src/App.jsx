@@ -481,6 +481,7 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onOpenLogin={dashboardProps.onOpenLogin}
+              isSignedIn={Boolean(user && !user.isGuest)}
               onOpenAidOptions={() => {
                 setActiveTab('subsidies');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
