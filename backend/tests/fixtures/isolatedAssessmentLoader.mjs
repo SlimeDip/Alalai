@@ -35,6 +35,7 @@ export async function load(url, context, nextLoad) {
       source: `
         export function getAuth() {
           return {
+            async deleteUser() {},
             async verifyIdToken(token) {
               if (!token.startsWith('test:')) {
                 throw Object.assign(new Error('Invalid test token.'), { code: 'auth/invalid-id-token' });

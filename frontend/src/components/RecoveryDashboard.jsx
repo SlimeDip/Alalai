@@ -345,9 +345,11 @@ export default function RecoveryDashboard({
                 <button type="button" className="btn btn-primary dash-welcome-primary" onClick={onStartCase}>
                   <PlusCircle size={18} aria-hidden="true" /> Start damage assessment
                 </button>
-                <button type="button" className="btn btn-secondary dash-welcome-secondary" onClick={onOpenLogin}>
-                  Sign In
-                </button>
+                {!isAccountUser && (
+                  <button type="button" className="btn btn-secondary dash-welcome-secondary" onClick={onOpenLogin}>
+                    Sign In
+                  </button>
+                )}
               </div>
             </section>
           )}
