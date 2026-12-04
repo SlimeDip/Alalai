@@ -755,7 +755,7 @@ export default function OfficialApplicationView({
             </div>
 <div className="form-group">
               <label className="form-label">Authorized representative</label>
-              <input type="text" name="representative_name" value={formData.representative_name} onChange={handleChange} className="form-input" placeholder="Only if filing through a representative" />
+              <input type="text" name="representative_name" value={formData.representative_name} onChange={handleChange} className="form-input" placeholder="Only if filing for someone else" />
             </div>
 <div className="form-group">
               <label className="form-label">Representative relationship</label>
@@ -867,13 +867,18 @@ export default function OfficialApplicationView({
                     </td>
                   </tr>
                   <tr>
-                    <th>Household / livelihood</th>
-                    <td colSpan={3}>
-                      {formData.household_members_count || '___'} member(s)
-                      {formData.occupation ? ` • ${formData.occupation}` : ''}
-                      {formData.beneficiary_category ? ` • ${formData.beneficiary_category}` : ''}
-                    </td>
+                    <th>Household size</th>
+                    <td>{formData.household_members_count || '___'} member(s)</td>
+                    <th>Occupation</th>
+                    <td>{formData.occupation || '____________'}</td>
                   </tr>
+                  {formData.beneficiary_category
+                    && String(formData.beneficiary_category).trim().toLowerCase() !== String(formData.occupation || '').trim().toLowerCase() && (
+                    <tr>
+                      <th>Beneficiary category</th>
+                      <td colSpan={3}>{formData.beneficiary_category}</td>
+                    </tr>
+                  )}
                   <tr>
                     <th>Barangay reference</th>
                     <td colSpan={3}>{formData.barangay_certificate_reference || 'Not yet issued'}</td>
@@ -922,13 +927,20 @@ export default function OfficialApplicationView({
                     <td colSpan={3}>{formData.declared_needs}</td>
                   </tr>
                   {hasAgriculturalProgram && (
-                    <tr>
-                      <th>Agriculture records</th>
-                      <td colSpan={3}>
-                        RSBSA: {formData.rsbsa_number || 'N/A'} • Activity: {formData.agricultural_activity || 'N/A'} •
-                        Location: {formData.farm_fishery_location || 'N/A'} • PCIC policy: {formData.pcic_policy_number || 'N/A'}
-                      </td>
-                    </tr>
+                    <>
+                      <tr>
+                        <th>RSBSA Number</th>
+                        <td>{formData.rsbsa_number || 'N/A'}</td>
+                        <th>Activity</th>
+                        <td>{formData.agricultural_activity || 'N/A'}</td>
+                      </tr>
+                      <tr>
+                        <th>Farm / Fishery Location</th>
+                        <td>{formData.farm_fishery_location || 'N/A'}</td>
+                        <th>PCIC Policy</th>
+                        <td>{formData.pcic_policy_number || 'N/A'}</td>
+                      </tr>
+                    </>
                   )}
                 </tbody>
               </table>
