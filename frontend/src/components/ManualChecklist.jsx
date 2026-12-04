@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import MoneyInput from './MoneyInput';
 import {
   Home,
   DoorOpen,
@@ -234,17 +235,15 @@ export default function ManualChecklist({ value, onChange }) {
             <label className="form-label" htmlFor="manual-custom-amount">{"Amount in pesos"}</label>
             <div className="manual-amount">
               <span aria-hidden>₱</span>
-              <input
+              <MoneyInput
                 id="manual-custom-amount"
-                type="number"
-                inputMode="numeric"
+                maxDecimals={0}
                 min="1"
                 max={MAX_CUSTOM_AMOUNT}
-                step="1"
                 className="form-input"
                 value={value.customAmount}
                 onChange={(event) => onChange({ ...value, customAmount: event.target.value })}
-                placeholder="25000"
+                placeholder="25,000"
               />
             </div>
             <p className="field-help">{"A best guess is fine."}</p>

@@ -32,6 +32,7 @@ import {
   sortApplicationsByRecency
 } from '../utils/applicationForm';
 import LocationFields from './LocationFields';
+import MoneyInput from './MoneyInput';
 
 const PROGRAM_REQUIRED_MESSAGE = 'Choose the aid program this application is for.';
 const ATTESTATION_REQUIRED_MESSAGE = 'Confirm the sworn attestation before saving or printing this application.';
@@ -286,8 +287,8 @@ export default function OfficialApplicationView({
       const result = await shareOrDownloadPdf(blob, filename, `${selectedProgram} application`);
       if (result === 'cancelled') return;
       const recorded = await markSubmitted();
-      const message = result === 'shared' ? 'PDF ready to share.' : `PDF downloaded: ${filename}`;
-      setSaveSuccess(recorded ? `${message} Marked as submitted.` : `${message} It could not be saved to your records, so use Save Application.`);
+      // No banner on success; only warn if the record could not be saved.
+      if (!recorded) setSaveSuccess('The PDF was created, but it could not be saved to your records. Use Save Application.');
     } catch (error) {
       console.error('PDF export failed', error);
       setSaveError('We could not create the PDF. Use Print and choose "Save as PDF" instead.');
@@ -669,8 +670,7 @@ export default function OfficialApplicationView({
             </div>
 <div className="form-group">
               <label className="form-label">{"Estimated Damage (₱)"}<Req field="estimated_damage_php" /></label>
-              <input
-                type="number"
+              <MoneyInput
                 name="estimated_damage_php"
                 value={formData.estimated_damage_php}
                 onChange={handleChange}
@@ -679,8 +679,7 @@ export default function OfficialApplicationView({
             </div>
 <div className="form-group">
               <label className="form-label">{"Requested Amount of Aid (₱)"}<Req field="requested_amount_php" /></label>
-              <input
-                type="number"
+              <MoneyInput
                 name="requested_amount_php"
                 value={formData.requested_amount_php}
                 onChange={handleChange}
@@ -804,14 +803,6 @@ export default function OfficialApplicationView({
             : 'intake-sheet-print-host'
         }
       >
-          {activeView === 'preview' && (
-          <div className="no-print alert alert-info alert-info-bar" style={{ marginTop: 0 }}>
-            <div>
-              {"A4 format: This form is designed to fit on one standard A4 page (210mm x 297mm). Saving or printing does not submit it to an agency."}
-            </div>
-          </div>
-          )}
-
           <div
             ref={previewWrapperRef}
             className={`official-form-wrapper${activeView === 'preview' ? ' official-form-wrapper--preview' : ''}`}

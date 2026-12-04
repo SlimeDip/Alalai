@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HandCoins, Package, Wallet, Trash2, Pencil, X, Plus, ChevronDown, Check } from 'lucide-react';
+import MoneyInput from './MoneyInput';
 import { fetchOwnedRecoveryCases } from '../utils/assessmentApi';
 import { getCaseTitle } from '../utils/caseNames';
 import { fetchAccountApplications, readSavedApplications } from '../utils/applicationStorage';
@@ -25,7 +26,9 @@ const emptyForm = {
   notes: ''
 };
 
-function SourcePicker({ id, programs, value, isOther, invalid, onSelect }) {
+const normalizeSource = (text) => String(text || '').trim().toLowerCase();
+
+function SourcePicker({ id, programs, value, isOther, invalid, onSelect, receivedSources }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const rootRef = useRef(null);
@@ -119,6 +122,7 @@ function SourcePicker({ id, programs, value, isOther, invalid, onSelect }) {
           <li role="presentation" className="source-picker-heading">Applied for this incident</li>
           {choices.map((choice, index) => {
             const other = choice === OTHER_SOURCE;
+            const received = !other && Boolean(receivedSources?.has(normalizeSource(choice)));
             return (
               <React.Fragment key={choice}>
                 {other && <li role="presentation" className="source-picker-divider" />}
@@ -126,12 +130,15 @@ function SourcePicker({ id, programs, value, isOther, invalid, onSelect }) {
                   id={`${id}-option-${index}`}
                   role="option"
                   aria-selected={index === selectedIndex}
-                  className={`source-picker-option${index === active ? ' is-active' : ''}${other ? ' is-other' : ''}`}
+                  className={`source-picker-option${index === active ? ' is-active' : ''}${other ? ' is-other' : ''}${received ? ' is-received' : ''}`}
                   onMouseEnter={() => setActive(index)}
                   onClick={() => choose(choice)}
                 >
                   <span>{other ? 'Other source…' : choice}</span>
-                  {index === selectedIndex && <Check size={16} aria-hidden />}
+                  <span className="source-picker-option-end">
+                    {received && <span className="source-picker-received">Received</span>}
+                    {index === selectedIndex && <Check size={16} aria-hidden />}
+                  </span>
                 </li>
               </React.Fragment>
             );
@@ -153,7 +160,7 @@ function php(value) {
   })}`;
 }
 
-export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
+export default function AidLedger({ user, initialCaseId = '', onOpenLogin, onAidChanged }) {
   const [cases, setCases] = useState([]);
   const [applications, setApplications] = useState([]);
   const [sourceOther, setSourceOther] = useState(false);
@@ -237,6 +244,12 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
     () => getAppliedProgramSources(applications, form.case_id),
     [applications, form.case_id]
   );
+  // Programs that already have aid logged for this incident are shown in green in the picker.
+  const receivedSources = useMemo(() => new Set(
+    records
+      .filter((record) => record.case_id === form.case_id && record.source)
+      .map((record) => normalizeSource(record.source))
+  ), [records, form.case_id]);
   const sourceIsOther = sourceOther || (Boolean(form.source) && !programSources.includes(form.source));
 
   const handleCaseChange = (caseId) => {
@@ -281,6 +294,8 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
       } else {
         await createAidRecord(payload);
       }
+      // Tell the dashboard its aid totals are out of date so it reloads.
+      onAidChanged?.();
       resetForm();
       await refresh();
     } catch (requestError) {
@@ -311,6 +326,7 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
     setError('');
     try {
       await deleteAidRecord(record.aid_id);
+      onAidChanged?.();
       if (editingId === record.aid_id) resetForm();
       await refresh();
     } catch (requestError) {
@@ -396,6 +412,7 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
                 <SourcePicker
                   id="aid-source"
                   programs={programSources}
+                  receivedSources={receivedSources}
                   value={form.source}
                   isOther={sourceIsOther}
                   invalid={sourceMissing}
@@ -441,7 +458,7 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
             <>
               <label className="form-group">
                 <span className="form-label">{"Cash amount (PHP)"} *</span>
-                <input type="number" className="form-input" required min="0.01" max="1000000000" step="0.01" value={form.amount_php} onChange={(event) => setField('amount_php', event.target.value)} />
+                <MoneyInput className="form-input" required min="0.01" max="1000000000" value={form.amount_php} onChange={(event) => setField('amount_php', event.target.value)} />
               </label>
               <label className="form-group">
                 <span className="form-label">{"Description (optional)"}</span>
@@ -460,7 +477,7 @@ export default function AidLedger({ user, initialCaseId = '', onOpenLogin}) {
               </label>
               <label className="form-group">
                 <span className="form-label">{"Estimated value in PHP (optional)"}</span>
-                <input type="number" className="form-input" min="0" max="1000000000" step="0.01" value={form.estimated_value_php} onChange={(event) => setField('estimated_value_php', event.target.value)} />
+                <MoneyInput className="form-input" min="0" max="1000000000" value={form.estimated_value_php} onChange={(event) => setField('estimated_value_php', event.target.value)} />
               </label>
             </>
           )}

@@ -551,6 +551,7 @@ export default function App() {
               user={user}
               initialCaseId={workflowCaseId}
               onOpenLogin={() => { setAuthModalMode('signin'); setAuthModalOpen(true); }}
+              onAidChanged={() => setDashboardRefresh((version) => version + 1)}
             />
           )}
 

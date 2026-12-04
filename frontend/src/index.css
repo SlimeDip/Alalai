@@ -3227,10 +3227,27 @@ html.dark .auth-field select:focus { border-color: #7692ff; box-shadow: 0 0 0 3p
 .source-picker-option[aria-selected="true"] { font-weight: 700; color: var(--primary); }
 .source-picker-option svg { flex: none; color: var(--primary); }
 .source-picker-option.is-other { color: var(--slate-700); }
+.source-picker-option-end { display: inline-flex; flex: none; align-items: center; gap: 8px; }
+.source-picker-option.is-received,
+.source-picker-option.is-received[aria-selected="true"] { color: var(--success-text); }
+.source-picker-option.is-received svg { color: var(--success-text); }
+.source-picker-option.is-received:not(.is-active) { background: var(--success-bg); }
+.source-picker-received {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--success-text);
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+  border-radius: 999px;
+}
 html.dark .source-picker-list { background: #242424; border-color: #525252; }
 html.dark .source-picker-option.is-active { background: #303030; }
 html.dark .source-picker-option[aria-selected="true"], html.dark .source-picker-option svg { color: #7692ff; }
 html.dark .source-picker-divider { background: #525252; }
+html.dark .source-picker-option.is-received,
+html.dark .source-picker-option.is-received[aria-selected="true"],
+html.dark .source-picker-option.is-received svg { color: var(--success-text); }
 
 /* ---------- Dark mode: brighter reds and greens ---------- */
 html.dark .badge-severe { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
