@@ -13,8 +13,6 @@ const CONTACTS = [
   { number: '143', tel: '143', label: 'Philippine Red Cross' }
 ];
 
-const LEGAL = ['Privacy Policy', 'Terms of Use', 'Data Protection'];
-
 export default function Footer({ onNavigate }) {
   return (
     <footer className="site-footer no-print">
@@ -55,12 +53,6 @@ export default function Footer({ onNavigate }) {
           </div>
         </div>
 
-        <div className="site-footer-legal">
-          <span>© {new Date().getFullYear()} Alalai. All rights reserved.</span>
-          <ul>
-            {LEGAL.map((l) => <li key={l}>{l}</li>)}
-          </ul>
-        </div>
       </div>
     </footer>
   );

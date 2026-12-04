@@ -102,6 +102,13 @@ html.dark {
   --dark-pill-hover: #444444;
   color-scheme: dark;
 }
+/* No animated colour changes when switching light/dark mode */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -4127,8 +4134,8 @@ html.dark .mobile-nav-list .navbar-link.active {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 36px;
-  padding: clamp(26px, 4vw, 44px);
+  gap: 28px;
+  padding: clamp(24px, 3.5vw, 40px);
   border: 1px solid var(--slate-200);
   border-radius: var(--radius-lg);
 }
@@ -4155,14 +4162,17 @@ html.dark .mobile-nav-list .navbar-link.active {
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px;
-  margin: 8px 0 4px;
-  padding: 0;
+  gap: 24px;
+  margin: 0;
+  padding: 26px 20px;
   list-style: none;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-100);
+  border-radius: var(--radius-lg);
 }
 .dash-welcome-steps::before {
   position: absolute;
-  top: 20px;
+  top: 46px;
   right: 16.666%;
   left: 16.666%;
   height: 2px;
@@ -4224,11 +4234,11 @@ html.dark .mobile-nav-list .navbar-link.active {
   padding: 11px 18px;
 }
 .dash-welcome .dash-welcome-primary {
-  color: #fff;
-  background: #075985;
-  border-color: #075985;
+  color: var(--btn-fg);
+  background: var(--btn-bg);
+  border-color: var(--btn-border);
 }
-.dash-welcome .dash-welcome-primary:hover { background: #0c4a6e; border-color: #0c4a6e; }
+.dash-welcome .dash-welcome-primary:hover { background: var(--btn-hover); border-color: var(--btn-border); }
 .dash-welcome-browse {
   display: inline-flex;
   min-height: 48px;
@@ -4267,24 +4277,20 @@ html.dark .dash-welcome-eyebrow,
 html.dark .dash-welcome-browse { color: #bfdbfe; }
 html.dark .dash-welcome-step-number { color: #dbeafe; background: #263e5d; border-color: #456487; }
 html.dark .dash-welcome-disclaimer { border-left-color: #7692ff; }
-html.dark .dash-welcome .dash-welcome-primary {
-  color: #111827;
-  background: #7692ff;
-  border-color: #7692ff;
-}
-html.dark .dash-welcome .dash-welcome-primary:hover { background: #91a7ff; border-color: #91a7ff; }
 html.dark .dash-empty-preview-card { background: #282828; border-color: #3a3a3a; }
 html.dark .dash-empty-preview-lines > span { background: #4a4a4a; }
 html.dark .dash-welcome-steps::before { background: #3b5876; }
+html.dark .dash-welcome-steps { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.1); }
 
 @media (max-width: 760px) {
-  .dash-welcome { gap: 28px; padding: 24px 18px; }
+  .dash-welcome { gap: 22px; padding: 22px 18px; }
+  .dash-welcome-steps { padding: 20px 16px; }
   .dash-welcome-steps { grid-template-columns: minmax(0, 1fr); gap: 26px; }
   .dash-welcome-steps::before {
-    top: 20px;
+    top: 41px;
     right: auto;
-    bottom: 20px;
-    left: 20px;
+    bottom: 41px;
+    left: 36px;
     width: 2px;
     height: auto;
   }

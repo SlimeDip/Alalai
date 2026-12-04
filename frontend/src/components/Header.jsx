@@ -23,6 +23,11 @@ export default function Header({
   }, []);
 
   const toggleTheme = () => {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => root.classList.remove('theme-switching'));
+    });
     setIsDarkMode((prev) => {
       const newTheme = !prev;
       if (newTheme) {

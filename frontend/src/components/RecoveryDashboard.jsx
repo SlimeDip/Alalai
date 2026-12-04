@@ -306,13 +306,15 @@ export default function RecoveryDashboard({
 
           {!focus && (
             <section className="modern-card dash-welcome" aria-labelledby="dash-welcome-title">
-              <div className="dash-welcome-intro">
-                <p className="dash-welcome-eyebrow">A step-by-step way forward</p>
-                <h2 id="dash-welcome-title">Let&apos;s get you started.</h2>
-                <p className="dash-welcome-description">
-                  Start with what happened. Alalai can help you assess damage, explore programs that may fit,
-                  and organize your next steps.
-                </p>
+              <div className="dash-welcome-top">
+                <div className="dash-welcome-intro">
+                  <p className="dash-welcome-eyebrow">A step-by-step way forward</p>
+                  <h2 id="dash-welcome-title">Let&apos;s get you started.</h2>
+                  <p className="dash-welcome-description">
+                    Start with what happened. Alalai can help you assess damage, explore programs that may fit,
+                    and organize your next steps.
+                  </p>
+                </div>
               </div>
 
               <ol className="dash-welcome-steps" aria-label="Your recovery journey">

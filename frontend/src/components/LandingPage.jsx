@@ -6,8 +6,6 @@ import {
   ClipboardList,
   FolderCheck,
   HandHeart,
-  Pause,
-  Play,
   Printer
 } from 'lucide-react';
 import recoveryPhoto from '../assets/hero-recovery.jpg';
@@ -128,7 +126,6 @@ function HeroPhotoCarousel() {
   const [rotationReset, setRotationReset] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
   const [isPageVisible, setIsPageVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState === 'visible'
   );
@@ -139,14 +136,14 @@ function HeroPhotoCarousel() {
   }, []);
 
   useEffect(() => {
-    if (isPaused || isHovered || isFocused || !isPageVisible) return undefined;
+    if (isHovered || isFocused || !isPageVisible) return undefined;
 
     const timer = window.setTimeout(() => {
       setActiveIndex((current) => (current + 1) % HERO_PHOTOS.length);
     }, 4500);
 
     return () => window.clearTimeout(timer);
-  }, [activeIndex, isFocused, isHovered, isPageVisible, isPaused, rotationReset]);
+  }, [activeIndex, isFocused, isHovered, isPageVisible, rotationReset]);
 
   const showSlide = (index) => {
     setActiveIndex(index);
@@ -224,15 +221,6 @@ function HeroPhotoCarousel() {
             aria-current={index === activeIndex}
           />
         ))}
-        <button
-          type="button"
-          className="lp-carousel-toggle"
-          onClick={() => setIsPaused((paused) => !paused)}
-          aria-label={isPaused ? 'Resume automatic slide rotation' : 'Pause automatic slide rotation'}
-          aria-pressed={isPaused}
-        >
-          {isPaused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />}
-        </button>
       </div>
 
       <span className="lp-sr-only" aria-live="polite" aria-atomic="true">{announcement}</span>
@@ -258,9 +246,9 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
             <button type="button" className="lp-btn lp-btn-primary" onClick={onStartAssessment}>
               Start Your Assessment <ArrowRight size={16} aria-hidden />
             </button>
-            <a className="lp-btn lp-btn-outline" href="#how-alalai-works">
-              Learn How It Works <ArrowRight size={16} aria-hidden />
-            </a>
+            <button type="button" className="lp-btn lp-btn-outline" onClick={onOpenLogin}>
+              Sign In <ArrowRight size={16} aria-hidden />
+            </button>
           </div>
         </div>
 
@@ -270,6 +258,7 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
       {/* How Alalai works */}
       <section className="lp-better" id="how-alalai-works" aria-labelledby="lp-better-title">
         <div className="lp-better-copy">
+          <span className="lp-eyebrow">How Alalai works</span>
           <h2 id="lp-better-title">From Damage Assessment to Recovery, Made Simpler.</h2>
           <p>
             Alalai helps simplify the process of documenting losses, exploring assistance programs,
@@ -296,10 +285,8 @@ export default function LandingPage({ onStartAssessment, onOpenLogin }) {
           <div className="lp-mock" role="group" aria-labelledby="lp-mock-title">
             <div className="lp-mock-head">
               <div>
-                <span className="lp-mock-kicker">Illustrative sample</span>
                 <strong id="lp-mock-title">Flood recovery case</strong>
               </div>
-              <span className="lp-mock-sample">Example only</span>
             </div>
             <div className="lp-mock-progress">
               <div className="lp-mock-progress-label">
