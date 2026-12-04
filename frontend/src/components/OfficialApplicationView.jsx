@@ -816,9 +816,6 @@ export default function OfficialApplicationView({
                 <div className="official-dept" style={{ fontSize: '9pt', fontWeight: 600 }}>
                   Independent community assistance document
                 </div>
-                <div style={{ fontSize: '7.5pt', fontWeight: 600, marginTop: 4 }}>
-                  Not affiliated with any government agency
-                </div>
                 <div className="official-form-title">
                   {selectedProgram
                     ? selectedProgram.toUpperCase()
@@ -978,6 +975,7 @@ export default function OfficialApplicationView({
                 {"Bring valid copies of the required documents and confirm the latest checklist with the receiving office. Alalai does not verify or store attachments through this printout."}
               </p>
 
+              <div className="official-closing">
               <div className="official-attestation-box">
                 <strong>SINUMPAANG SALAYSAY (SWORN ATTESTATION):</strong><br />
                 {formData.sworn_attestation
@@ -997,6 +995,8 @@ export default function OfficialApplicationView({
                   <div className="sig-label">PUNONG BARANGAY / BDRRMC OFFICER</div>
                   <div className="sig-sub">Pangalan, Lagda, at Opisyal na Tatak ng Barangay</div>
                 </div>
+              </div>
+
               </div>
 
               <div className="official-footer-note">

@@ -28,6 +28,9 @@ async function renderFormToCanvas(formElement) {
   clone.style.width = `${CAPTURE_WIDTH_PX}px`;
   clone.style.minWidth = '0';
   clone.style.maxWidth = 'none';
+  // Stretch the form to the full printable height of an A4 page.
+  const pageRatio = (PAGE.height - PAGE.marginY * 2) / (PAGE.width - PAGE.marginX * 2);
+  clone.style.minHeight = `${Math.floor(CAPTURE_WIDTH_PX * pageRatio)}px`;
   stage.appendChild(clone);
   document.body.appendChild(stage);
 
