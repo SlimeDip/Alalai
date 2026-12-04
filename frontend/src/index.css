@@ -3760,7 +3760,7 @@ html.dark .program-dialog-section { border-color: var(--slate-200); }
 .dash-hero-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .dash-hero-title h2 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.3px; color: var(--slate-900); overflow-wrap: anywhere; }
 .dash-hero-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 0; font-size: 14px; color: var(--slate-600); }
-.dash-hero-summary { margin: 4px 0 0; max-width: 62ch; font-size: 14px; line-height: 1.55; color: var(--slate-700); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.dash-hero-summary { margin: 4px 0 0; max-width: 62ch; font-size: 14px; line-height: 1.55; color: var(--slate-700); }
 .dash-hero-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .dash-hero-side .btn { width: auto; margin: 0; }
 .dash-hero-cost { text-align: right; }
@@ -3882,7 +3882,6 @@ html.dark .dash-progress-bar { background: #333; }
 .dash-programs:focus { outline: none; }
 .dash-programs:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
 
-.dash-hero-summary { -webkit-line-clamp: 2; }
 .dash-step-text span { display: none; }
 .dash-step.is-current .dash-step-text span, .dash-step.is-todo .dash-step-text span { display: none; }
 

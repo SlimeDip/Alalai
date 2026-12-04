@@ -62,7 +62,7 @@ function costRange(recoveryCase) {
   return '';
 }
 
-// A short, readable line instead of the raw generated summary.
+// Prefer a readable category or the first sentence over the full generated summary.
 function describeCase(recoveryCase) {
   const categories = (Array.isArray(recoveryCase.damage_categories) ? recoveryCase.damage_categories : [])
     .filter((item) => typeof item === 'string' && item.trim())
@@ -78,7 +78,7 @@ function describeCase(recoveryCase) {
     .replace(/^the resident reported\s+/i, '')
     .split(/(?<=[.!?])\s/)[0]
     .trim();
-  return first.length > 120 ? `${first.slice(0, 117).trim()}…` : first;
+  return first;
 }
 
 // A broken program card should never blank the whole dashboard.
