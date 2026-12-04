@@ -392,6 +392,7 @@ router.post('/', requireAuthenticatedUser, upload.fields([
   } catch (error) {
     if (
       error.code === 'IRRELEVANT_IMAGE'
+      || error.code === 'IRRELEVANT_REPORT'
       || error.code === 'NO_DAMAGE_DETECTED'
       || error.code === 'AI_UNAVAILABLE'
     ) {

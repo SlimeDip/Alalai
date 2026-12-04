@@ -7,7 +7,6 @@ import { afterEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import {
-  ensureSubsidyCatalogStatusColumn,
   importSubsidyCatalog,
   validateSubsidyCatalog
 } from '../services/subsidyImporter.js';
@@ -57,7 +56,9 @@ async function fixture() {
       contact_info TEXT NOT NULL,
       application_steps TEXT NOT NULL,
       source_url TEXT,
-      last_verified_on TEXT
+      last_verified_on TEXT,
+      catalog_status TEXT NOT NULL DEFAULT 'CUSTOM'
+        CHECK (catalog_status IN ('CUSTOM', 'ACTIVE_SEED', 'ARCHIVED_SEED'))
     );
     CREATE TABLE applications (
       application_id TEXT PRIMARY KEY,
@@ -79,7 +80,6 @@ async function writeCatalog(directory, records) {
 }
 
 function insertSubsidy(database, record, catalogStatus = 'CUSTOM') {
-  ensureSubsidyCatalogStatusColumn(database);
   database.prepare(`
     INSERT INTO subsidies (
       subsidy_id, agency, title, short_description, details, max_amount_php,

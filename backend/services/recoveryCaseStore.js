@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { getFirebaseAdminApp } from './firebaseAdmin.js';
 
 const collectionName = 'recoveryCases';
@@ -20,73 +19,6 @@ async function getCollection() {
   if (firestoreCollection) return firestoreCollection;
   firestoreCollection = (await getFirestoreDatabase()).collection(collectionName);
   return firestoreCollection;
-}
-
-function parseArray(value) {
-  if (Array.isArray(value)) return value;
-  if (typeof value !== 'string' || !value.trim()) return [];
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function migrateLegacyRecoveryCases(db) {
-  const firestore = await getFirestoreDatabase();
-  if (!firestore) throw new Error('Firestore migration cannot run in test mode.');
-
-  const sourceDatabase = process.env.DISASTER_RELIEF_DB_PATH || db.name || 'default';
-  const sourceHash = createHash('sha256').update(sourceDatabase).digest('hex').slice(0, 24);
-  const migrationRef = firestore.collection('_migrations').doc(`recoveryCasesV1-${sourceHash}`);
-  if ((await migrationRef.get()).exists) return { migrated: false, count: 0 };
-
-  const owners = new Map(db.prepare('SELECT user_id, firebase_uid FROM users').all()
-    .map((user) => [user.user_id, user.firebase_uid]));
-  const cases = db.prepare('SELECT * FROM recovery_cases').all();
-  let batch = firestore.batch();
-  let operations = 0;
-
-  for (const row of cases) {
-    const lossRecords = db.prepare(`
-      SELECT * FROM loss_records WHERE case_id = ? ORDER BY created_at ASC
-    `).all(row.case_id);
-    const recoveryPlans = db.prepare(`
-      SELECT * FROM recovery_plans WHERE case_id = ? ORDER BY created_at ASC
-    `).all(row.case_id);
-    const { user_id, ...fields } = row;
-    batch.set(firestore.collection(collectionName).doc(row.case_id), {
-      ...fields,
-      owner_uid: owners.get(user_id) || null,
-      legacy_user_id: owners.get(user_id) ? null : user_id || null,
-      damage_categories: parseArray(row.damage_categories),
-      recommended_subsidies: parseArray(row.recommended_subsidies),
-      eligibility_results: parseArray(row.eligibility_results),
-      safety_precautions: parseArray(row.safety_precautions),
-      suggested_actions: parseArray(row.suggested_actions),
-      loss_records: lossRecords,
-      recovery_plans: recoveryPlans
-    });
-    operations += 1;
-    if (operations === 450) {
-      await batch.commit();
-      batch = firestore.batch();
-      operations = 0;
-    }
-  }
-
-  batch.set(migrationRef, {
-    completed_at: new Date().toISOString(),
-    case_count: cases.length
-  });
-  await batch.commit();
-  return {
-    migrated: true,
-    count: cases.length,
-    casesWithoutLinkedFirebaseAccount: cases.filter((row) => row.user_id && !owners.get(row.user_id)).length,
-    unownedCases: cases.filter((row) => !row.user_id).length
-  };
 }
 
 export async function saveRecoveryCase(record) {

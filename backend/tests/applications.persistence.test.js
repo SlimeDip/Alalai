@@ -10,6 +10,135 @@ import { after, before, test } from 'node:test';
 import Database from 'better-sqlite3';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+// These tables are no longer created or read by the app (cases, applications and aid live in
+// Firestore). Several raw-SQL steps below still target them, so they are created here to keep
+// those steps behaving as before. Rewrite those steps against the API, then delete this.
+const LEGACY_TEST_SCHEMA = `
+    CREATE TABLE IF NOT EXISTS recovery_cases (
+      case_id TEXT PRIMARY KEY,
+      user_id TEXT,
+      applicant_name TEXT,
+      contact_number TEXT,
+      disaster_type TEXT NOT NULL,
+      incident_date TEXT,
+      province TEXT NOT NULL,
+      city_municipality TEXT NOT NULL,
+      barangay TEXT NOT NULL,
+      purok_street TEXT,
+      severity_level TEXT NOT NULL,
+      severity_score INTEGER DEFAULT 0,
+      estimated_cost_min REAL DEFAULT 0,
+      estimated_cost_max REAL DEFAULT 0,
+      damage_summary TEXT DEFAULT '',
+      damage_categories TEXT NOT NULL DEFAULT '[]',
+      urgency TEXT DEFAULT 'standard',
+      suggested_actions TEXT DEFAULT '[]',
+      recommended_subsidies TEXT NOT NULL DEFAULT '[]',
+      eligibility_results TEXT,
+      safety_precautions TEXT NOT NULL DEFAULT '[]',
+      status TEXT DEFAULT 'OPEN',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      closed_at DATETIME,
+      FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS loss_records (
+      loss_record_id TEXT PRIMARY KEY,
+      case_id TEXT NOT NULL,
+      item_name TEXT NOT NULL,
+      item_category TEXT NOT NULL,
+      condition TEXT NOT NULL,
+      loss_type TEXT NOT NULL,
+      estimated_loss_php REAL NOT NULL DEFAULT 0,
+      description TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (case_id) REFERENCES recovery_cases(case_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS recovery_plans (
+      plan_id TEXT PRIMARY KEY,
+      case_id TEXT NOT NULL,
+      category TEXT NOT NULL,
+      estimated_cost_php REAL NOT NULL DEFAULT 0,
+      priority_level TEXT NOT NULL,
+      status TEXT DEFAULT 'PENDING',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (case_id) REFERENCES recovery_cases(case_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS applications (
+      application_id TEXT PRIMARY KEY,
+      case_id TEXT REFERENCES recovery_cases(case_id) ON DELETE SET NULL,
+      user_id TEXT REFERENCES users(user_id) ON DELETE SET NULL,
+      reference_number TEXT UNIQUE NOT NULL,
+      application_name TEXT,
+      applicant_name TEXT NOT NULL,
+      applicant_age INTEGER,
+      birth_date TEXT,
+      sex TEXT,
+      civil_status TEXT,
+      contact_number TEXT,
+      valid_id_type TEXT,
+      valid_id_number TEXT,
+      occupation TEXT,
+      beneficiary_category TEXT,
+      representative_name TEXT,
+      representative_relationship TEXT,
+      representative_contact TEXT,
+      barangay_certificate_reference TEXT,
+      spouse_name TEXT,
+      children_count TEXT,
+      province TEXT NOT NULL,
+      city_municipality TEXT NOT NULL,
+      barangay TEXT NOT NULL,
+      purok_street TEXT,
+      household_members_count INTEGER DEFAULT 1,
+      household_members_detail TEXT, -- JSON array
+      disaster_type TEXT NOT NULL,
+      incident_date TEXT,
+      damage_level TEXT NOT NULL,
+      damage_summary TEXT NOT NULL,
+      applied_subsidies TEXT NOT NULL, -- JSON array of subsidy IDs/titles
+      estimated_damage_php REAL,
+      requested_amount_php REAL,
+      declared_needs TEXT,
+      rsbsa_number TEXT,
+      agricultural_activity TEXT,
+      farm_fishery_location TEXT,
+      land_tenure TEXT,
+      pcic_policy_number TEXT,
+      sworn_attestation INTEGER DEFAULT 1,
+      status TEXT DEFAULT '', -- Optional application workflow status
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS aid_ledger (
+      aid_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+      case_id TEXT NOT NULL REFERENCES recovery_cases(case_id) ON DELETE CASCADE,
+      aid_type TEXT NOT NULL CHECK (aid_type IN ('CASH', 'IN_KIND')),
+      assistance_description TEXT NOT NULL DEFAULT '',
+      amount_php REAL,
+      quantity TEXT NOT NULL DEFAULT '',
+      estimated_value_php REAL,
+      source TEXT NOT NULL,
+      received_on TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      CHECK (
+        (aid_type = 'CASH' AND amount_php > 0 AND estimated_value_php IS NULL)
+        OR
+        (aid_type = 'IN_KIND' AND amount_php IS NULL
+          AND (estimated_value_php IS NULL OR estimated_value_php >= 0))
+      )
+    );
+`;
+
 let serverProcess;
 let database;
 let baseUrl;
@@ -101,58 +230,6 @@ async function register(email) {
 before(async () => {
   temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'alalai-app-test-'));
   const databasePath = path.join(temporaryDirectory, 'isolated.sqlite');
-  const legacyDatabase = new Database(databasePath);
-  legacyDatabase.exec(`
-    CREATE TABLE applications (
-      application_id TEXT PRIMARY KEY,
-      case_id TEXT,
-      user_id TEXT,
-      reference_number TEXT UNIQUE NOT NULL,
-      applicant_name TEXT NOT NULL,
-      applicant_age INTEGER,
-      civil_status TEXT,
-      contact_number TEXT,
-      valid_id_type TEXT,
-      valid_id_number TEXT,
-      province TEXT NOT NULL,
-      city_municipality TEXT NOT NULL,
-      barangay TEXT NOT NULL,
-      purok_street TEXT,
-      household_members_count INTEGER DEFAULT 1,
-      household_members_detail TEXT,
-      disaster_type TEXT NOT NULL,
-      incident_date TEXT,
-      damage_level TEXT NOT NULL,
-      damage_summary TEXT NOT NULL,
-      applied_subsidies TEXT NOT NULL,
-      estimated_damage_php REAL,
-      requested_amount_php REAL,
-      declared_needs TEXT,
-      sworn_attestation INTEGER DEFAULT 1,
-      status TEXT DEFAULT 'DRAFT',
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
-  legacyDatabase.prepare(`
-    INSERT INTO applications (
-      application_id, reference_number, applicant_name, province,
-      city_municipality, barangay, disaster_type, damage_level,
-      damage_summary, applied_subsidies
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    'APP-LEGACY-TEST',
-    'LEGACY-REFERENCE-1',
-    'Legacy Resident',
-    'Leyte',
-    'Tacloban',
-    'Barangay 1',
-    'Typhoon',
-    'Low',
-    'Existing saved application',
-    '[]'
-  );
-  legacyDatabase.close();
   const port = await unusedPort();
   baseUrl = `http://127.0.0.1:${port}`;
   serverProcess = spawn(process.execPath, [
@@ -197,15 +274,7 @@ before(async () => {
   assert.equal(ready, true, `isolated test API server did not start: ${serverOutput}`);
 
   database = new Database(databasePath);
-  const preservedLegacy = database.prepare(`
-    SELECT applicant_name, reference_number, damage_summary, birth_date, rsbsa_number
-    FROM applications WHERE application_id = ?
-  `).get('APP-LEGACY-TEST');
-  assert.equal(preservedLegacy.applicant_name, 'Legacy Resident');
-  assert.equal(preservedLegacy.reference_number, 'LEGACY-REFERENCE-1');
-  assert.equal(preservedLegacy.damage_summary, 'Existing saved application');
-  assert.equal(preservedLegacy.birth_date, null);
-  assert.equal(preservedLegacy.rsbsa_number, null);
+  database.exec(LEGACY_TEST_SCHEMA);
   const firstUser = await register('first@example.test');
   userId = firstUser.userId;
   cookie = firstUser.cookie;

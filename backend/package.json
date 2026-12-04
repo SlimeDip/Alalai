@@ -5,7 +5,6 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "migrate:firestore": "node scripts/migrateRecoveryCasesToFirestore.js",
     "test": "node --test"
   },
   "keywords": [],

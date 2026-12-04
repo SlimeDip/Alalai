@@ -1,6 +1,6 @@
 import rateLimit from 'express-rate-limit';
 
-export { sanitizeRequestBody, sanitizeText, sanitizeValue, UnsafeInputError } from './sanitize.js';
+export { sanitizeRequestBody } from './sanitize.js';
 
 export function securityHeaders(req, res, next) {
   res.removeHeader('X-Powered-By');

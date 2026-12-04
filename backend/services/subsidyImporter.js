@@ -101,22 +101,10 @@ export function validateSubsidyCatalog(records) {
   return records;
 }
 
-export function ensureSubsidyCatalogStatusColumn(db) {
-  const columns = db.pragma('table_info(subsidies)').map((column) => column.name);
-  if (!columns.includes('catalog_status')) {
-    db.exec(`
-      ALTER TABLE subsidies
-      ADD COLUMN catalog_status TEXT NOT NULL DEFAULT 'CUSTOM'
-      CHECK (catalog_status IN ('CUSTOM', 'ACTIVE_SEED', 'ARCHIVED_SEED'))
-    `);
-  }
-}
-
 export function synchronizeSubsidyCatalog(db, records) {
   const validatedRecords = validateSubsidyCatalog(records);
 
   return db.transaction((items) => {
-    ensureSubsidyCatalogStatusColumn(db);
     const seedIds = new Set(items.map((item) => item.id));
     const currentSeedRows = db.prepare(`
       SELECT subsidy_id FROM subsidies WHERE catalog_status = 'ACTIVE_SEED'
