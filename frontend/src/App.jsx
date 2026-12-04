@@ -40,6 +40,7 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [user, setUser] = useState({ isGuest: true, name: 'Guest' });
+  const [firebaseAuthReady, setFirebaseAuthReady] = useState(!auth);
   const [authModalMode, setAuthModalMode] = useState('signin');
   const profileLoadRequest = useRef(0);
   const verificationSentFor = useRef('');
@@ -87,6 +88,7 @@ export default function App() {
     return onAuthStateChanged(auth, async (firebaseUser) => {
       const requestId = ++profileLoadRequest.current;
       if (!firebaseUser) {
+        setFirebaseAuthReady(false);
         setUser({ isGuest: true, name: 'Guest' });
         if (!anonymousSignIn.current) {
           anonymousSignIn.current = signInAnonymously(auth)
@@ -95,10 +97,12 @@ export default function App() {
             })
             .finally(() => {
               anonymousSignIn.current = null;
+              setFirebaseAuthReady(true);
             });
         }
         return;
       }
+      setFirebaseAuthReady(true);
       if (firebaseUser.isAnonymous) {
         setUser({ id: firebaseUser.uid, isGuest: true, name: 'Guest', email: '' });
         return;
@@ -272,7 +276,9 @@ export default function App() {
 
     const provider = new GoogleAuthProvider();
     try {
-      if (!auth.currentUser && anonymousSignIn.current) await anonymousSignIn.current;
+      if (!auth.currentUser && anonymousSignIn.current) {
+        throw new Error('Please wait for your guest session to finish starting, then try Google again.');
+      }
       const currentUser = auth.currentUser;
       if (currentUser?.isAnonymous) {
         anonymousTransferToken.current = await currentUser.getIdToken();
@@ -569,6 +575,7 @@ export default function App() {
         onClose={() => setAuthModalOpen(false)}
         onAuth={handleAuth}
         onGoogleAuth={handleGoogleAuth}
+        googleAuthReady={firebaseAuthReady}
         onPasswordReset={handlePasswordReset}
         onProfileUpdate={handleProfileUpdate}
         onContinueAsGuest={handleContinueAsGuest}
