@@ -3332,7 +3332,7 @@ html.dark .alert-success { background: var(--success-bg); border-color: var(--su
 .program-dialog-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
 .program-dialog-heading .subsidy-outcome { margin: 0; }
 .program-dialog-heading h2 { margin: 0; font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
-.program-dialog-body { flex: 1 1 auto; overflow-y: auto; padding: 16px 20px; }
+.program-dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 20px; }
 .program-dialog-section + .program-dialog-section { margin-top: 18px; }
 .program-dialog-section h3 { margin: 0 0 6px; font-size: 14px; color: var(--slate-900); }
 .program-dialog-section ul { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.55; color: var(--slate-700); }
