@@ -3,6 +3,25 @@ import { test } from 'node:test';
 import {
   sanitizeText, sanitizeValue, UnsafeInputError
 } from '../middleware/sanitize.js';
+import { securityHeaders } from '../middleware/security.js';
+
+test('security headers preserve OAuth popup communication', () => {
+  const headers = new Map();
+  const response = {
+    removeHeader() {},
+    setHeader(name, value) {
+      headers.set(name, value);
+    }
+  };
+  let nextCalled = false;
+
+  securityHeaders({ path: '/' }, response, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(headers.get('Cross-Origin-Opener-Policy'), 'same-origin-allow-popups');
+  assert.equal(nextCalled, true);
+});
 
 test('sanitizeText strips markup, control characters and spoofing characters', () => {
   assert.equal(sanitizeText('<script>alert(1)</script>Juan'), 'alert(1)Juan');
