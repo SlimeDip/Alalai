@@ -19,6 +19,7 @@ import Footer from './components/Footer';
 import LandingPage from './components/LandingPage';
 import RecoveryDashboard from './components/RecoveryDashboard';
 import AuthModal from './components/AuthModal';
+import VerifyEmailGate from './components/VerifyEmailGate';
 import DamageAssessmentForm from './components/DamageAssessmentForm';
 import SubsidyCatalog from './components/SubsidyCatalog';
 import OfficialApplicationView from './components/OfficialApplicationView';
@@ -42,6 +43,8 @@ export default function App() {
   const [user, setUser] = useState({ isGuest: true, name: 'Guest' });
   const [firebaseAuthReady, setFirebaseAuthReady] = useState(!auth);
   const [authModalMode, setAuthModalMode] = useState('signin');
+  // Set while a signed-in (non-guest) Firebase account has not verified its email yet.
+  const [unverifiedEmail, setUnverifiedEmail] = useState(null);
   const profileLoadRequest = useRef(0);
   const verificationSentFor = useRef('');
   const anonymousTransferToken = useRef('');
@@ -89,6 +92,7 @@ export default function App() {
       const requestId = ++profileLoadRequest.current;
       if (!firebaseUser) {
         setFirebaseAuthReady(false);
+        setUnverifiedEmail(null);
         setUser({ isGuest: true, name: 'Guest' });
         if (!anonymousSignIn.current) {
           anonymousSignIn.current = signInAnonymously(auth)
@@ -104,9 +108,11 @@ export default function App() {
       }
       setFirebaseAuthReady(true);
       if (firebaseUser.isAnonymous) {
+        setUnverifiedEmail(null);
         setUser({ id: firebaseUser.uid, isGuest: true, name: 'Guest', email: '' });
         return;
       }
+      setUnverifiedEmail(firebaseUser.emailVerified ? null : (firebaseUser.email || ''));
       try {
         const response = await apiFetch('/api/auth/me');
         const result = await response.json().catch(() => ({}));
@@ -187,7 +193,7 @@ export default function App() {
         }
       } else {
         await signInWithEmailAndPassword(auth, email, credentials.password);
-        if (anonymousTransferToken.current) {
+        if (anonymousTransferToken.current && auth.currentUser?.emailVerified) {
           await transferAnonymousCases(anonymousTransferToken.current);
         }
       }
@@ -206,6 +212,10 @@ export default function App() {
       throw new Error(messages[error.code] || error.message || 'Unable to authenticate with Firebase.');
     }
     profileLoadRequest.current += 1;
+    // linkWithCredential does not fire onAuthStateChanged, so set the gate explicitly.
+    if (auth.currentUser && !auth.currentUser.isAnonymous && !auth.currentUser.emailVerified) {
+      setUnverifiedEmail(auth.currentUser.email || email);
+    }
 
     if (mode === 'signup') {
       const response = await apiFetch('/api/auth/me', {
@@ -333,6 +343,40 @@ export default function App() {
     setUser(result.data);
   };
 
+  const handleResendVerification = async () => {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) throw new Error('Please sign in again.');
+    try {
+      await sendEmailVerification(currentUser);
+    } catch (error) {
+      throw new Error(error.code === 'auth/too-many-requests'
+        ? 'Too many requests. Please wait a few minutes before resending.'
+        : error.message || 'Unable to send the verification email.');
+    }
+  };
+
+  // Re-reads the account from Firebase; unlocks the app only once Firebase reports it verified.
+  const handleCheckVerification = async () => {
+    const currentUser = auth?.currentUser;
+    if (!currentUser || currentUser.isAnonymous) return false;
+    await currentUser.reload();
+    if (!auth.currentUser?.emailVerified) return false;
+    await auth.currentUser.getIdToken(true); // refresh the email_verified claim for the API
+    setUnverifiedEmail(null);
+    profileLoadRequest.current += 1;
+    if (anonymousTransferToken.current) {
+      try { await transferAnonymousCases(anonymousTransferToken.current); } catch (error) { console.error(error); }
+    }
+    try {
+      const response = await apiFetch('/api/auth/me');
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && result.success) setUser(result.data);
+    } catch (error) {
+      console.error('Unable to load the verified profile:', error);
+    }
+    return true;
+  };
+
   const handleLogout = async () => {
     await signOut(auth);
     setUser({ isGuest: true, name: 'Guest' });
@@ -454,7 +498,15 @@ export default function App() {
 
   return (
     <div className="app-outer-frame">
-      <div className="app-main-canvas">
+      {unverifiedEmail !== null && (
+        <VerifyEmailGate
+          email={unverifiedEmail}
+          onResend={handleResendVerification}
+          onCheck={handleCheckVerification}
+          onSignOut={handleLogout}
+        />
+      )}
+      <div className="app-main-canvas" inert={unverifiedEmail !== null} aria-hidden={unverifiedEmail !== null ? 'true' : undefined}>
         {!isOnline && (
           <div className="offline-notice" role="status">
             Offline: cached aid programs and applications saved in this browser are available. Account sync and live services need internet.
@@ -572,7 +624,7 @@ export default function App() {
       </div>
 
       <AuthModal
-        isOpen={authModalOpen}
+        isOpen={authModalOpen && unverifiedEmail === null}
         onClose={() => setAuthModalOpen(false)}
         onAuth={handleAuth}
         onGoogleAuth={handleGoogleAuth}

@@ -299,6 +299,36 @@ after(async () => {
   }
 });
 
+test('unverified Firebase emails are blocked from protected APIs until verified', async () => {
+  const email = 'unverified-gate@example.test';
+  const unverifiedToken = firebaseTestToken(email, { uid: 'gate-user', verified: false });
+  const headers = { Authorization: `Bearer ${unverifiedToken}` };
+
+  const blocked = await nativeFetch(`${baseUrl}/api/applications`, { headers });
+  const blockedBody = await blocked.json();
+  assert.equal(blocked.status, 403);
+  assert.equal(blockedBody.code, 'email_not_verified');
+
+  const blockedCases = await nativeFetch(`${baseUrl}/api/assessments`, { headers });
+  assert.equal(blockedCases.status, 403);
+
+  // Profile endpoint still works so the app can show the verification screen.
+  const profile = await nativeFetch(`${baseUrl}/api/auth/me`, { headers });
+  assert.equal(profile.status, 200);
+
+  const verifiedToken = firebaseTestToken(email, { uid: 'gate-user', verified: true });
+  const allowed = await nativeFetch(`${baseUrl}/api/applications`, {
+    headers: { Authorization: `Bearer ${verifiedToken}` }
+  });
+  assert.equal(allowed.status, 200);
+
+  const guestToken = firebaseTestToken('', { uid: 'gate-guest', verified: false, anonymous: true });
+  const guest = await nativeFetch(`${baseUrl}/api/applications`, {
+    headers: { Authorization: `Bearer ${guestToken}` }
+  });
+  assert.notEqual(guest.status, 403);
+});
+
 test('Firebase ID tokens authenticate API requests and only verified emails link legacy accounts', async () => {
   const email = 'legacy-firebase-link@example.test';
   const legacyUserId = 'USR-LEGACY-FIREBASE-LINK';

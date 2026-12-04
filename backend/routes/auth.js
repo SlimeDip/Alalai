@@ -141,33 +141,52 @@ export function verifyFirebaseToken(token) {
   return getFirebaseAuth().verifyIdToken(token, true);
 }
 
-export async function requireAuthenticatedUser(req, res, next) {
-  const token = tokenFromRequest(req);
-  if (!token) {
-    return res.status(401).json({ success: false, error: 'Authentication is required.' });
-  }
-
-  try {
-    const identity = await verifyFirebaseToken(token);
-    const user = ensureDatabaseUser(identity);
-    req.firebaseUid = identity.uid;
-    req.user = { user_id: user.user_id, ...publicUser(user) };
-    return next();
-  } catch (error) {
-    const status = firebaseAuthErrorStatus(error);
-    if (status === 503) console.error('Firebase authentication verification failed:', error);
-    return res.status(status).json({
-      success: false,
-      error: status === 401
-        ? 'Your sign-in has expired. Please sign in again.'
-        : status === 403 || status === 409
-          ? error.message
-          : 'Firebase authentication is unavailable. Check the server configuration.'
-    });
-  }
+function isUnverifiedEmailIdentity(identity) {
+  return identity.firebase?.sign_in_provider !== 'anonymous' && identity.email_verified !== true;
 }
 
-router.get('/me', requireAuthenticatedUser, async (req, res) => {
+function authenticate({ allowUnverified }) {
+  return async (req, res, next) => {
+    const token = tokenFromRequest(req);
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Authentication is required.' });
+    }
+
+    try {
+      const identity = await verifyFirebaseToken(token);
+      if (!allowUnverified && isUnverifiedEmailIdentity(identity)) {
+        return res.status(403).json({
+          success: false,
+          code: 'email_not_verified',
+          error: 'Verify your email address to use Alalai. Check your inbox for the Firebase verification link.'
+        });
+      }
+      const user = ensureDatabaseUser(identity);
+      req.firebaseUid = identity.uid;
+      req.user = { user_id: user.user_id, ...publicUser(user) };
+      return next();
+    } catch (error) {
+      const status = firebaseAuthErrorStatus(error);
+      if (status === 503) console.error('Firebase authentication verification failed:', error);
+      return res.status(status).json({
+        success: false,
+        error: status === 401
+          ? 'Your sign-in has expired. Please sign in again.'
+          : status === 403 || status === 409
+            ? error.message
+            : 'Firebase authentication is unavailable. Check the server configuration.'
+      });
+    }
+  };
+}
+
+// Every protected API requires a verified Firebase email (guests/anonymous sessions excepted).
+export const requireAuthenticatedUser = authenticate({ allowUnverified: false });
+// Only the profile endpoints accept unverified accounts, so sign-up can save its details
+// and the app can show the "verify your email" screen.
+const requireAccountSession = authenticate({ allowUnverified: true });
+
+router.get('/me', requireAccountSession, async (req, res) => {
   try {
     const user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
     const profile = await ensureUserRecord('userProfiles', req.firebaseUid, req.firebaseUid, {
@@ -198,7 +217,7 @@ router.get('/me', requireAuthenticatedUser, async (req, res) => {
   }
 });
 
-router.patch('/me', requireAuthenticatedUser, async (req, res) => {
+router.patch('/me', requireAccountSession, async (req, res) => {
   try {
     const body = req.body || {};
     const textFields = {
