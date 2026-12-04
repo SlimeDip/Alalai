@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  User, Phone, MapPin, X, ArrowRight, Mail, Lock, Users, Eye, EyeOff, Trash2
+  User, Phone, MapPin, X, ArrowRight, Mail, Lock, Users, Eye, EyeOff, Trash2, ChevronDown
 } from 'lucide-react';
 import GoogleGLogo from '../assets/google-g.svg';
 import LocationFields from './LocationFields';
@@ -61,6 +61,7 @@ export default function AuthModal({
   const [resettingPassword, setResettingPassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberEmail, setRememberEmail] = useState(() => Boolean(readRememberedEmail()));
+  const [dangerOpen, setDangerOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -73,6 +74,7 @@ export default function AuthModal({
     setError('');
     setNotice('');
     setShowPassword(false);
+    setDangerOpen(false);
     setConfirmingDelete(false);
     setDeleteConfirmText('');
     const rememberedEmail = readRememberedEmail();
@@ -366,8 +368,19 @@ export default function AuthModal({
             </>
           )}
           {isProfile && onDeleteAccount && (
-            <div className="auth-danger-zone">
-              <p className="form-section-label"><Trash2 size={15} /> Delete account</p>
+            <div className={`auth-danger-zone${dangerOpen ? ' is-open' : ''}`}>
+              <button
+                type="button"
+                className="auth-danger-toggle"
+                aria-expanded={dangerOpen}
+                aria-controls="auth-danger-panel"
+                onClick={() => setDangerOpen((open) => !open)}
+              >
+                <span><Trash2 size={15} aria-hidden /> Delete account</span>
+                <ChevronDown size={18} aria-hidden />
+              </button>
+              {dangerOpen && (
+              <div className="auth-danger-panel" id="auth-danger-panel">
               {!confirmingDelete ? (
                 <>
                   <small>Permanently delete your account, saved cases, applications and aid records. This cannot be undone.</small>
@@ -402,6 +415,8 @@ export default function AuthModal({
                     </button>
                   </div>
                 </>
+              )}
+              </div>
               )}
             </div>
           )}

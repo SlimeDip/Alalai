@@ -5040,15 +5040,44 @@ html.dark .dash-welcome-steps { background: rgba(255,255,255,0.04); border-color
 .auth-sheet .auth-danger-zone {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin: 18px 0 10px;
-  padding: 16px;
+  gap: 0;
+  max-width: 790px;
+  margin: 4px auto 14px;
   border: 1px solid #fecaca;
   border-radius: 12px;
   background: #fff7f7;
+  overflow: hidden;
 }
 
-.auth-danger-zone .form-section-label { margin: 0; color: #b91c1c; }
+.auth-danger-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: #b91c1c;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.auth-danger-toggle > span { display: inline-flex; align-items: center; gap: 8px; }
+.auth-danger-toggle > svg { transition: transform .2s ease; }
+.auth-danger-zone.is-open .auth-danger-toggle > svg { transform: rotate(180deg); }
+.auth-danger-toggle:focus-visible { outline: 2px solid #dc2626; outline-offset: -2px; }
+
+.auth-danger-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 16px;
+}
 .auth-danger-zone small { color: #6b7785; font-size: 13px; line-height: 1.45; }
 .auth-danger-zone input { width: 100%; }
 
@@ -5069,3 +5098,14 @@ html.dark .dash-welcome-steps { background: rgba(255,255,255,0.04); border-color
 .auth-danger-cancel { border: 1px solid #d5dbe1; background: #fff; color: #17212b; }
 .auth-danger-actions > * { flex: 1; }
 .auth-danger-btn:disabled, .auth-danger-cancel:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Delete account - dark mode: muted, collapsed by default */
+html.dark .auth-sheet .auth-danger-zone { background: #292929; border-color: #404040; }
+html.dark .auth-danger-toggle { color: #a3a3a3; }
+html.dark .auth-danger-toggle:hover,
+html.dark .auth-danger-zone.is-open .auth-danger-toggle { color: #fb7185; }
+html.dark .auth-danger-zone small { color: #a3a3a3; }
+html.dark .auth-danger-zone small strong { color: #e8e8ea; }
+html.dark .auth-danger-btn { background: transparent; border: 1px solid #fb7185; color: #fb7185; }
+html.dark .auth-danger-btn:hover:not(:disabled) { background: rgb(251 113 133 / 14%); }
+html.dark .auth-danger-cancel { background: #303030; border-color: #525252; color: #e8e8ea; }
