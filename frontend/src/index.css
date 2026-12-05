@@ -3736,6 +3736,7 @@ html.dark .status-tag--no-current-match { color: #d4d4d4; background: #303030; b
 .program-dialog-heading h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.2px; }
 .program-dialog-agency { font-size: 13px; color: var(--slate-500); }
 .program-dialog-body { padding: 0 22px 18px; display: flex; flex-direction: column; gap: 10px; }
+.program-dialog-body > * { flex-shrink: 0; }
 .program-dialog-about { font-size: 14px; line-height: 1.6; color: var(--slate-600); margin: 0 0 6px; }
 .program-dialog-section {
   border: 1px solid var(--slate-200); border-radius: 14px; background: var(--white); overflow: hidden;
